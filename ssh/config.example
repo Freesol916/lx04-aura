@@ -1,0 +1,12 @@
+Host lx04
+    HostName 192.168.1.100
+    Port 2222
+    User root
+    IdentityFile "~/.ssh/id_ed25519_lx04"
+    IdentitiesOnly yes
+    UserKnownHostsFile "./ssh/known_hosts"
+    HostKeyAlias lx04-speaker
+    StrictHostKeyChecking yes
+    PasswordAuthentication no
+    ServerAliveInterval 30
+    ConnectTimeout 8

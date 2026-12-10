@@ -1,0 +1,7 @@
+build/
+source-media/
+.cache/
+android/assets/pet/
+android/res/drawable/pet_icon.png
+bridge/runtime/
+__pycache__/

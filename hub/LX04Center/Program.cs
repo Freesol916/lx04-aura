@@ -1,0 +1,1730 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace LX04Center
+{
+    internal static class Pal
+    {
+        public static readonly Color Bg = Color.FromArgb(10, 12, 17);
+        public static readonly Color Side = Color.FromArgb(13, 16, 22);
+        public static readonly Color Card = Color.FromArgb(21, 24, 32);
+        public static readonly Color Card2 = Color.FromArgb(16, 19, 26);
+        public static readonly Color Line = Color.FromArgb(34, 39, 51);
+        public static readonly Color Text = Color.FromArgb(233, 237, 246);
+        public static readonly Color Muted = Color.FromArgb(132, 141, 162);
+        public static readonly Color Accent = Color.FromArgb(59, 130, 246);
+        public static readonly Color Accent2 = Color.FromArgb(34, 211, 238);
+        public static readonly Color Ok = Color.FromArgb(52, 211, 153);
+        public static readonly Color Warn = Color.FromArgb(251, 191, 36);
+        public static readonly Color Err = Color.FromArgb(248, 113, 113);
+        public static readonly Color Violet = Color.FromArgb(139, 92, 246);
+        public static readonly Color Btn = Color.FromArgb(31, 36, 47);
+        public static readonly Color BtnHover = Color.FromArgb(44, 51, 66);
+    }
+
+    /// <summary>设计稿 1100x680；S 由窗口真实像素换算，字号统一用像素，保证几何与文字同比。</summary>
+    internal static class Ui
+    {
+        public static float S = 1f;
+        public static int P(double v) => (int)Math.Round(v * S);
+        public static Point Pt(double x, double y) => new Point(P(x), P(y));
+        public static Size Sz(double w, double h) => new Size(P(w), P(h));
+        public static Font F(string family, float pt, FontStyle style = FontStyle.Regular)
+            => new Font(family, Math.Max(6f, pt * 4f / 3f * S), style, GraphicsUnit.Pixel);
+        public static Size Measure(string text, Font f, int maxW = 0, bool wrap = false)
+        {
+            var flags = TextFormatFlags.NoPadding;
+            if (wrap) flags |= TextFormatFlags.WordBreak;
+            var box = maxW > 0 ? new Size(maxW, int.MaxValue) : Size.Empty;
+            return TextRenderer.MeasureText(text, f, box, flags);
+        }
+    }
+
+    internal static class Gfx
+    {
+        public static GraphicsPath Round(Rectangle r, int radius)
+        {
+            var p = new GraphicsPath();
+            int d = radius * 2;
+            if (d <= 0 || r.Width <= 0 || r.Height <= 0) { p.AddRectangle(r); return p; }
+            if (d > r.Width) d = r.Width;
+            if (d > r.Height) d = r.Height;
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        public static void Txt(Graphics g, string s, Font f, Color c, Rectangle box, TextFormatFlags extra = 0)
+        {
+            using (var b = new SolidBrush(c))
+                TextRenderer.DrawText(g, s ?? "", f, box, c,
+                    TextFormatFlags.NoPadding | TextFormatFlags.Left | TextFormatFlags.Top | extra);
+        }
+    }
+
+    internal class RoundBtn : Button
+    {
+        public Color BaseColor { get; set; } = Pal.Btn;
+        public Color HoverColor { get; set; } = Pal.BtnHover;
+        public Color PressColor { get; set; } = Color.FromArgb(24, 28, 38);
+        public Color TextColor { get; set; } = Pal.Text;
+        public int Radius { get; set; } = 9;
+        public bool Ghost { get; set; }
+
+        private bool _hover, _down;
+        private float _hoverK, _pressK;          // 0..1 过渡进度
+        private System.Windows.Forms.Timer _anim;
+
+        public RoundBtn()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint
+                   | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Opaque
+                   | ControlStyles.ResizeRedraw, true);
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            AutoSize = false;
+            Cursor = Cursors.Hand;
+            TabStop = false;
+            BackColor = Pal.Bg;
+        }
+
+        /// <summary>按文字实测宽度定宽（布局用同一套测量结果，不依赖控件自身 Width）。</summary>
+        public void Fit(double minW = 0, double padX = 17)
+        {
+            var t = TextRenderer.MeasureText(Text ?? "", Font, Size.Empty, TextFormatFlags.NoPadding);
+            Width = Math.Max(Math.Max(Ui.P(minW), Ui.P(88)), t.Width + Ui.P(padX * 2));
+        }
+
+        private void Animate()
+        {
+            if (_anim == null)
+            {
+                _anim = new System.Windows.Forms.Timer { Interval = 16 };
+                _anim.Tick += (s, e) =>
+                {
+                    float ht = _hover ? 1f : 0f;
+                    float pt = _down ? 1f : 0f;
+                    bool moving = false;
+                    if (Math.Abs(_hoverK - ht) > 0.02f) { _hoverK += (ht - _hoverK) * 0.35f; moving = true; }
+                    else _hoverK = ht;
+                    if (Math.Abs(_pressK - pt) > 0.05f) { _pressK += (pt - _pressK) * 0.5f; moving = true; }
+                    else _pressK = pt;
+                    Invalidate();
+                    if (!moving) _anim.Stop();
+                };
+            }
+            if (!_anim.Enabled) _anim.Start();
+        }
+
+        private static Color Mix(Color a, Color b, float k)
+        {
+            if (k <= 0f) return a;
+            if (k >= 1f) return b;
+            return Color.FromArgb(
+                (int)(a.R + (b.R - a.R) * k),
+                (int)(a.G + (b.G - a.G) * k),
+                (int)(a.B + (b.B - a.B) * k));
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Animate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Animate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left) { _down = true; Animate(); }
+            base.OnMouseDown(e);
+        }
+        protected override void OnMouseUp(MouseEventArgs e) { _down = false; Animate(); base.OnMouseUp(e); }
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            if (!Enabled) { _hover = _down = false; _hoverK = _pressK = 0f; }
+            Invalidate(); base.OnEnabledChanged(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Pal.Bg);   // 不透明底，杜绝上一帧残影
+
+            var r = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            using (var path = Gfx.Round(r, Ui.P(Radius)))
+            {
+                if (Ghost)
+                {
+                    using (var b = new SolidBrush(Color.FromArgb((int)(12 + 20 * _hoverK + 14 * _pressK), 255, 255, 255)))
+                        g.FillPath(b, path);
+                    using (var pen = new Pen(Color.FromArgb((int)(55 + 45 * _hoverK), 255, 255, 255)))
+                        g.DrawPath(pen, path);
+                }
+                else
+                {
+                    Color fill = Mix(BaseColor, HoverColor, _hoverK);
+                    fill = Mix(fill, PressColor, _pressK);
+                    using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+                    using (var pen = new Pen(Color.FromArgb((int)(38 + 52 * _hoverK), 255, 255, 255)))
+                        g.DrawPath(pen, path);
+                }
+            }
+
+            // 按下时文字与图标整体下沉 1px，观感更"实"
+            int dy = (int)Math.Round(_pressK * Ui.S);
+            var box = new Rectangle(Ui.P(8), dy, Math.Max(1, Width - Ui.P(16)), Height);
+            TextRenderer.DrawText(g, Text ?? "", Font, box, TextColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
+                | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+    internal class NavBtn : Control
+    {
+        public bool Active;
+        public string Glyph = "";
+        private bool _hover;
+
+        public NavBtn()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Pal.Side);
+            if (Active)
+            {
+                using (var path = Gfx.Round(new Rectangle(Ui.P(10), 0, Math.Max(1, Width - Ui.P(20)), Height - 1), Ui.P(8)))
+                using (var b = new SolidBrush(Color.FromArgb(26, 255, 255, 255))) g.FillPath(b, path);
+                using (var b = new SolidBrush(Pal.Accent)) g.FillRectangle(b, Ui.P(10), Ui.P(9), Ui.P(3), Height - Ui.P(18));
+            }
+            else if (_hover)
+            {
+                using (var path = Gfx.Round(new Rectangle(Ui.P(10), 0, Math.Max(1, Width - Ui.P(20)), Height - 1), Ui.P(8)))
+                using (var b = new SolidBrush(Color.FromArgb(12, 255, 255, 255))) g.FillPath(b, path);
+            }
+
+            using (var fg = Ui.F("Segoe UI Symbol", 9.5f))
+            using (var ft = Ui.F("Microsoft YaHei UI", 9.5f, Active ? FontStyle.Bold : FontStyle.Regular))
+            {
+                Gfx.Txt(g, Glyph, fg, Active ? Pal.Accent : Color.FromArgb(112, 120, 140),
+                    new Rectangle(Ui.P(24), 0, Ui.P(22), Height), TextFormatFlags.VerticalCenter);
+                Gfx.Txt(g, Text, ft, Active ? Pal.Text : Color.FromArgb(178, 186, 204),
+                    new Rectangle(Ui.P(52), 0, Math.Max(1, Width - Ui.P(62)), Height), TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            }
+        }
+    }
+
+    internal class StatCard : Control
+    {
+        public string Caption = "", Value = "—", Foot = "";
+        public Color AccentColor = Pal.Accent;
+        private bool _hover;
+
+        public StatCard()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            BackColor = Pal.Bg;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        /// <summary>内容没变就不重绘，省掉每轮刷新的渐变绘制。</summary>
+        public void Update(string value, string foot, Color accent)
+        {
+            if (Value == value && Foot == foot && AccentColor == accent && _painted) return;
+            Value = value; Foot = foot; AccentColor = accent; _painted = true; Invalidate();
+        }
+        private bool _painted;
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Pal.Bg);
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var r = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            using (var path = Gfx.Round(r, Ui.P(12)))
+            {
+                using (var b = new LinearGradientBrush(r, Pal.Card, Pal.Card2, 90f)) g.FillPath(b, path);
+                using (var pen = new Pen(_hover ? Color.FromArgb(120, AccentColor) : Pal.Line)) g.DrawPath(pen, path);
+            }
+            using (var bb = new SolidBrush(AccentColor))
+            {
+                g.FillRectangle(bb, new Rectangle(Ui.P(13), Ui.P(12), Ui.P(22), Math.Max(2, Ui.P(3))));
+                g.FillEllipse(bb, new Rectangle(r.Right - Ui.P(22), Ui.P(12), Ui.P(7), Ui.P(7)));
+            }
+            using (var fCap = Ui.F("Microsoft YaHei UI", 8.5f))
+            using (var fVal = Ui.F("Microsoft YaHei UI", 15f, FontStyle.Bold))
+            using (var fFoot = Ui.F("Consolas", 8f))
+            {
+                int w = Math.Max(1, Width - Ui.P(26));
+                Gfx.Txt(g, Caption, fCap, Pal.Muted, new Rectangle(Ui.P(13), Ui.P(24), w, Ui.P(18)), TextFormatFlags.EndEllipsis);
+                Gfx.Txt(g, Value, fVal, Pal.Text, new Rectangle(Ui.P(12), Ui.P(44), w, Ui.P(28)), TextFormatFlags.EndEllipsis);
+                Gfx.Txt(g, Foot, fFoot, Color.FromArgb(118, 126, 146), new Rectangle(Ui.P(13), Height - Ui.P(28), w, Ui.P(18)), TextFormatFlags.EndEllipsis);
+            }
+        }
+    }
+
+    internal class ModuleList : Control
+    {
+        public List<ModuleItem> Items = new List<ModuleItem>();
+        public int Selected = -1;
+        private int _hoverRow = -1;
+        private int RowH => Ui.P(28);
+        private int HeadH => Ui.P(28);
+
+        public ModuleList()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        private int RowAt(int y)
+        {
+            int idx = (y - HeadH) / Math.Max(1, RowH);
+            return (idx < 0 || idx >= Items.Count) ? -1 : idx;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int idx = RowAt(e.Y);
+            if (idx != _hoverRow) { _hoverRow = idx; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseLeave(EventArgs e) { _hoverRow = -1; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            int idx = RowAt(e.Y);
+            if (idx >= 0) { Selected = idx; Invalidate(); }
+            base.OnMouseClick(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Pal.Bg);
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var r = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            using (var path = Gfx.Round(r, Ui.P(12)))
+            {
+                using (var b = new SolidBrush(Pal.Card2)) g.FillPath(b, path);
+                using (var pen = new Pen(Pal.Line)) g.DrawPath(pen, path);
+            }
+
+            // 列位置全部按宽度比例计算，窗口再窄也不会互相压字
+            int xDot = Ui.P(18);
+            int xName = Ui.P(34);
+            int xKind = (int)(Width * 0.55);
+            int xState = (int)(Width * 0.70);
+            int xPid = (int)(Width * 0.87);
+            int wName = Math.Max(1, xKind - xName - Ui.P(10));
+            int wKind = Math.Max(1, xState - xKind - Ui.P(10));
+            int wState = Math.Max(1, xPid - xState - Ui.P(10));
+            int wPid = Math.Max(1, Width - xPid - Ui.P(14));
+
+            using (var fHead = Ui.F("Microsoft YaHei UI", 8f))
+            using (var fRow = Ui.F("Microsoft YaHei UI", 9f))
+            using (var fPid = Ui.F("Consolas", 8.5f))
+            {
+                Gfx.Txt(g, "组件", fHead, Pal.Muted, new Rectangle(xName, Ui.P(8), wName, Ui.P(16)), TextFormatFlags.EndEllipsis);
+                Gfx.Txt(g, "类型", fHead, Pal.Muted, new Rectangle(xKind, Ui.P(8), wKind, Ui.P(16)), TextFormatFlags.EndEllipsis);
+                Gfx.Txt(g, "状态", fHead, Pal.Muted, new Rectangle(xState, Ui.P(8), wState, Ui.P(16)), TextFormatFlags.EndEllipsis);
+                Gfx.Txt(g, "PID", fHead, Pal.Muted, new Rectangle(xPid, Ui.P(8), wPid, Ui.P(16)), TextFormatFlags.EndEllipsis);
+                using (var pen = new Pen(Pal.Line)) g.DrawLine(pen, Ui.P(12), HeadH - 1, Width - Ui.P(12), HeadH - 1);
+
+                for (int i = 0; i < Items.Count; i++)
+                {
+                    var it = Items[i];
+                    int y = HeadH + i * RowH;
+                    if (i == Selected)
+                    {
+                        using (var b = new SolidBrush(Color.FromArgb(30, Pal.Accent))) g.FillRectangle(b, Ui.P(6), y + 1, Width - Ui.P(12), RowH - 2);
+                        using (var b = new SolidBrush(Pal.Accent)) g.FillRectangle(b, Ui.P(6), y + Ui.P(5), Ui.P(3), RowH - Ui.P(10));
+                    }
+                    else if (i == _hoverRow)
+                    {
+                        using (var b = new SolidBrush(Color.FromArgb(14, 255, 255, 255))) g.FillRectangle(b, Ui.P(6), y + 1, Width - Ui.P(12), RowH - 2);
+                    }
+
+                    Color st = it.State == "运行中" ? Pal.Ok : it.State == "已暂停" ? Pal.Warn : Color.FromArgb(116, 124, 144);
+                    using (var dot = new SolidBrush(st))
+                        g.FillEllipse(dot, new Rectangle(xDot, y + RowH / 2 - Ui.P(3), Ui.P(6), Ui.P(6)));
+
+                    int ty = y + (RowH - Ui.P(18)) / 2;
+                    Gfx.Txt(g, it.Name, fRow, Pal.Text, new Rectangle(xName, ty, wName, Ui.P(18)), TextFormatFlags.EndEllipsis);
+                    Gfx.Txt(g, it.Kind, fRow, Pal.Muted, new Rectangle(xKind, ty, wKind, Ui.P(18)), TextFormatFlags.EndEllipsis);
+                    Gfx.Txt(g, it.State, fRow, st, new Rectangle(xState, ty, wState, Ui.P(18)), TextFormatFlags.EndEllipsis);
+                    Gfx.Txt(g, it.Pid > 0 ? it.Pid.ToString() : "-", fPid, Pal.Muted, new Rectangle(xPid, ty, wPid, Ui.P(18)), TextFormatFlags.EndEllipsis);
+                }
+            }
+        }
+    }
+
+    /// <summary>日程 / 待办列表：左边方框打勾（与音箱立牌同一份 todos.json），点其它位置选中待编辑。</summary>
+    internal class TodoList : Control
+    {
+        public List<Core.TodoItem> Items = new List<Core.TodoItem>();
+        public int Selected = -1;
+        public event Action<Core.TodoItem> Toggle;
+        public event Action<Core.TodoItem> Pick;
+        private int _hoverRow = -1;
+
+        private int RowH => Ui.P(46);
+        private int HeadH => Ui.P(34);
+
+        public TodoList()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        private int RowAt(int y)
+        {
+            int idx = (y - HeadH) / Math.Max(1, RowH);
+            return (idx < 0 || idx >= Items.Count) ? -1 : idx;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int idx = RowAt(e.Y);
+            if (idx != _hoverRow) { _hoverRow = idx; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseLeave(EventArgs e) { _hoverRow = -1; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            int idx = RowAt(e.Y);
+            if (idx >= 0)
+            {
+                if (e.X <= Ui.P(40)) { if (Toggle != null) Toggle(Items[idx]); }
+                else { Selected = idx; if (Pick != null) Pick(Items[idx]); Invalidate(); }
+            }
+            base.OnMouseClick(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Pal.Bg);
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var r = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            using (var path = Gfx.Round(r, Ui.P(12)))
+            {
+                using (var b = new SolidBrush(Pal.Card2)) g.FillPath(b, path);
+                using (var pen = new Pen(Pal.Line)) g.DrawPath(pen, path);
+            }
+
+            using (var fHead = Ui.F("Microsoft YaHei UI", 8f))
+            using (var fHead2 = Ui.F("Microsoft YaHei UI", 8f))
+            using (var fRow = Ui.F("Microsoft YaHei UI", 9.5f))
+            using (var fTag = Ui.F("Microsoft YaHei UI", 7.5f))
+            {
+                Gfx.Txt(g, "日程 / 待办", fHead, Pal.Muted, new Rectangle(Ui.P(16), Ui.P(9), Ui.P(160), Ui.P(16)));
+                string cnt = Items.Count + " 条 · 立牌显示前 " + Core.TODO_MAX_SHOW + " 条";
+                Gfx.Txt(g, cnt, fHead2, Color.FromArgb(110, 118, 138), new Rectangle(Width - Ui.P(250), Ui.P(9), Ui.P(234), Ui.P(16)), TextFormatFlags.Right);
+                using (var pen = new Pen(Pal.Line)) g.DrawLine(pen, Ui.P(12), HeadH - 1, Width - Ui.P(12), HeadH - 1);
+
+                if (Items.Count == 0)
+                {
+                    Gfx.Txt(g, "还没有日程。右边填内容点「添加」，音箱立牌 1~2 秒内同步。", fRow, Color.FromArgb(120, 128, 148),
+                        new Rectangle(Ui.P(16), HeadH + Ui.P(16), Math.Max(1, Width - Ui.P(32)), Ui.P(22)));
+                }
+
+                for (int i = 0; i < Items.Count && HeadH + (i + 1) * RowH <= Height; i++)
+                {
+                    var it = Items[i];
+                    int y = HeadH + i * RowH;
+                    if (i == Selected)
+                    {
+                        using (var b = new SolidBrush(Color.FromArgb(26, Pal.Accent))) g.FillRectangle(b, Ui.P(6), y + 1, Width - Ui.P(12), RowH - 2);
+                        using (var b = new SolidBrush(Pal.Accent)) g.FillRectangle(b, Ui.P(6), y + Ui.P(8), Ui.P(3), RowH - Ui.P(16));
+                    }
+                    else if (i == _hoverRow)
+                    {
+                        using (var b = new SolidBrush(Color.FromArgb(12, 255, 255, 255))) g.FillRectangle(b, Ui.P(6), y + 1, Width - Ui.P(12), RowH - 2);
+                    }
+
+                    var box = new Rectangle(Ui.P(18), y + RowH / 2 - Ui.P(8), Ui.P(16), Ui.P(16));
+                    using (var pen = new Pen(it.Done ? Pal.Ok : Color.FromArgb(96, 104, 124)))
+                    using (var p2 = Gfx.Round(box, Ui.P(4)))
+                        g.DrawPath(pen, p2);
+                    if (it.Done)
+                    {
+                        using (var pen = new Pen(Pal.Ok, Math.Max(1.4f, Ui.S * 1.4f)))
+                        {
+                            g.DrawLine(pen, box.X + Ui.P(3), box.Y + Ui.P(8), box.X + Ui.P(7), box.Y + Ui.P(12));
+                            g.DrawLine(pen, box.X + Ui.P(7), box.Y + Ui.P(12), box.X + Ui.P(13), box.Y + Ui.P(4));
+                        }
+                    }
+
+                    int tagW = Math.Max(Ui.P(52), TextRenderer.MeasureText(it.Tag, fTag, Size.Empty, TextFormatFlags.NoPadding).Width + Ui.P(16));
+                    int textX = Ui.P(44);
+                    int textW = Math.Max(Ui.P(60), Width - textX - tagW - Ui.P(24));
+                    var tc = it.Done ? Color.FromArgb(120, 128, 148) : Pal.Text;
+                    Gfx.Txt(g, it.Text, fRow, tc, new Rectangle(textX, y + (RowH - Ui.P(20)) / 2, textW, Ui.P(20)), TextFormatFlags.EndEllipsis);
+
+                    var chip = new Rectangle(Width - tagW - Ui.P(14), y + RowH / 2 - Ui.P(11), tagW, Ui.P(22));
+                    using (var p3 = Gfx.Round(chip, Ui.P(11)))
+                    using (var b = new SolidBrush(Color.FromArgb(22, 255, 255, 255))) g.FillPath(b, p3);
+                    Gfx.Txt(g, it.Tag, fTag, Color.FromArgb(166, 174, 194), chip, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                }
+            }
+        }
+    }
+
+    internal class InfoBox : Control
+    {        public List<string> Lines = new List<string>();
+        public InfoBox() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true); }
+
+        public void SetLines(List<string> l)
+        {
+            if (l == null || (Lines.Count == l.Count && Lines.SequenceEqual(l))) return;
+            Lines = l; Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Pal.Bg);
+            var r = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            using (var path = Gfx.Round(r, Ui.P(12)))
+            {
+                using (var b = new SolidBrush(Pal.Card2)) g.FillPath(b, path);
+                using (var pen = new Pen(Pal.Line)) g.DrawPath(pen, path);
+            }
+            using (var f = Ui.F("Consolas", 8.5f))
+            {
+                int y = Ui.P(10);
+                foreach (var l in Lines)
+                {
+                    if (y + Ui.P(16) > Height) break;
+                    Color c = l.StartsWith("✘") || l.StartsWith("● 异常") ? Pal.Err
+                            : l.StartsWith("✔") || l.StartsWith("● 正常") ? Pal.Ok
+                            : Color.FromArgb(170, 178, 196);
+                    Gfx.Txt(g, l, f, c, new Rectangle(Ui.P(12), y, Math.Max(1, Width - Ui.P(24)), Ui.P(16)), TextFormatFlags.EndEllipsis);
+                    y += Ui.P(17);
+                }
+            }
+        }
+    }
+
+    /// <summary>语音口令速查表：分组的“口令 → 说明”两列表，按宽度比例排版，可滚轮滚动。</summary>
+    internal class CheatPanel : Control
+    {
+        public class Item { public string Group, Phrase, Desc; }
+        public List<Item> Items = new List<Item>();
+        private int _scroll;
+
+        public CheatPanel()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        private int RowH => Ui.P(22);
+        private int GroupH => Ui.P(26);
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            int max = Math.Max(0, ContentHeight - (Height - Ui.P(8)));
+            _scroll = Math.Max(0, Math.Min(max, _scroll - e.Delta / 3));
+            Invalidate();
+            base.OnMouseWheel(e);
+        }
+
+        public int ContentHeight
+        {
+            get
+            {
+                int h = Ui.P(10);
+                string last = null;
+                foreach (var it in Items)
+                {
+                    if (it.Group != last) { h += GroupH; last = it.Group; }
+                    h += RowH;
+                }
+                return h + Ui.P(10);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Pal.Bg);
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var r = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            using (var path = Gfx.Round(r, Ui.P(12)))
+            {
+                using (var b = new SolidBrush(Pal.Card2)) g.FillPath(b, path);
+                using (var pen = new Pen(Pal.Line)) g.DrawPath(pen, path);
+            }
+
+            int xPhrase = Ui.P(16);
+            int xDesc = (int)(Width * 0.46);
+            int wPhrase = Math.Max(1, xDesc - xPhrase - Ui.P(12));
+            int wDesc = Math.Max(1, Width - xDesc - Ui.P(16));
+
+            g.SetClip(new Rectangle(Ui.P(2), Ui.P(2), Math.Max(1, Width - Ui.P(4)), Math.Max(1, Height - Ui.P(4))));
+            int y = Ui.P(10) - _scroll;
+            string last = null;
+            using (var fG = Ui.F("Microsoft YaHei UI", 8.5f, FontStyle.Bold))
+            using (var fP = Ui.F("Microsoft YaHei UI", 9f))
+            using (var fD = Ui.F("Microsoft YaHei UI", 8.5f))
+            {
+                foreach (var it in Items)
+                {
+                    if (it.Group != last)
+                    {
+                        last = it.Group;
+                        if (y + GroupH > 0)
+                        {
+                            using (var b = new SolidBrush(Pal.Accent)) g.FillRectangle(b, xPhrase, y + Ui.P(9), Ui.P(3), Ui.P(12));
+                            Gfx.Txt(g, it.Group, fG, Color.FromArgb(150, 158, 178), new Rectangle(xPhrase + Ui.P(10), y + Ui.P(6), Math.Max(1, Width - Ui.P(40)), Ui.P(18)));
+                        }
+                        y += GroupH;
+                    }
+                    if (y + RowH > 0 && y < Height)
+                    {
+                        Gfx.Txt(g, it.Phrase, fP, Pal.Text, new Rectangle(xPhrase, y + Ui.P(2), wPhrase, Ui.P(18)), TextFormatFlags.EndEllipsis);
+                        Gfx.Txt(g, it.Desc, fD, Color.FromArgb(168, 176, 196), new Rectangle(xDesc, y + Ui.P(3), wDesc, Ui.P(18)), TextFormatFlags.EndEllipsis);
+                    }
+                    y += RowH;
+                }
+            }
+            g.ResetClip();
+
+            if (ContentHeight > Height)
+            {
+                int trackH = Height - Ui.P(12);
+                int thumbH = Math.Max(Ui.P(24), trackH * Height / Math.Max(1, ContentHeight));
+                int max = Math.Max(1, ContentHeight - Height);
+                int top = Ui.P(6) + (trackH - thumbH) * Math.Min(max, _scroll) / max;
+                using (var b = new SolidBrush(Color.FromArgb(60, 255, 255, 255)))
+                    g.FillRectangle(b, new Rectangle(Width - Ui.P(7), top, Ui.P(3), thumbH));
+            }
+        }
+    }
+
+    internal class MainForm : Form
+    {
+        private const int BW = 1100;
+        private const int BH = 680;
+        private const int TOP = 56;
+        private const int SIDE = 168;
+        private const int PAD = 20;
+
+        private readonly List<Control> pages = new List<Control>();
+        private readonly List<NavBtn> navs = new List<NavBtn>();
+        private readonly List<string> buffer = new List<string>();
+
+        private StatCard[] cards = new StatCard[4];
+        private StatCard[] vcards = new StatCard[3];
+        private ModuleList list;
+        private TextBox logBox;
+        private Label miniLog;
+        private CheckBox guard;
+        private CheckBox notify;
+        private Label pillText;
+        private Panel pill;
+        private InfoBox info;
+        private InfoBox info2;
+        private CheatPanel cheat;
+        private TodoList todoList;
+        private TextBox todoText, todoTag;
+        private Label agendaHint;
+        private string editingId;
+        private string todoSig;
+
+        private System.Windows.Forms.Timer timer, guardTimer, refit;
+        private bool busy;
+        private bool syncing;
+        private bool refreshing;
+        private int page;
+        private int pendingPage = -1;
+        private int builtW;
+
+        public MainForm()
+        {
+            Text = "LX04 控制中心";
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.None;
+            ClientSize = new Size(BW, BH);
+            BackColor = Pal.Bg;
+            DoubleBuffered = true;
+            Opacity = 0;
+            Font = Ui.F("Microsoft YaHei UI", 9f);
+            KeyPreview = true;
+            KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
+
+            timer = new System.Windows.Forms.Timer { Interval = 3000 };
+            timer.Tick += (s, e) => RequestRefresh();
+            timer.Start();
+
+            guardTimer = new System.Windows.Forms.Timer { Interval = 10000 };
+            guardTimer.Tick += GuardTick;
+            guardTimer.Start();
+
+            refit = new System.Windows.Forms.Timer { Interval = 140 };
+            refit.Tick += (s, e) => { refit.Stop(); EnsureScale(); };
+
+            Shown += (s, e) =>
+            {
+                ApplyRealSize();
+                Build();
+                Switch(pendingPage >= 0 ? pendingPage : page);
+                Opacity = 1;
+                RequestRefresh();
+                Log("就绪。左侧切换页面；语音控制页可看口令速查与启停。");
+            };
+            Resize += (s, e) => { if (IsHandleCreated && WindowState == FormWindowState.Normal) refit.Start(); };
+        }
+
+        /// <summary>把窗口强制拉到设计尺寸 × 缩放，并在工作区居中；再据真实像素反推 S。</summary>
+        private void ApplyRealSize()
+        {
+            float dpi = DeviceDpi / 96f;
+            var wa = Screen.FromHandle(Handle).WorkingArea;
+            float fit = Math.Min(1f, Math.Min((wa.Width - 48f) / (BW * dpi), (wa.Height - 48f) / (BH * dpi)));
+            float target = Math.Max(0.6f, dpi * fit);
+            int w = (int)Math.Round(BW * target), h = (int)Math.Round(BH * target);
+            int x = wa.Left + Math.Max(0, (wa.Width - w) / 2);
+            int y = wa.Top + Math.Max(0, (wa.Height - h) / 2);
+            // 关键：位置也要按真实像素算，否则 200% 缩放下 WinForms 会用逻辑尺寸居中，窗口被推出屏幕右边
+            Native.SetWindowPos(Handle, IntPtr.Zero, x, y, w, h, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+            float s = ClientSize.Width / (float)BW;
+            if (s < 0.2f || s > 8f) s = target;
+            Ui.S = s;
+        }
+
+        private void EnsureScale()
+        {
+            float s = ClientSize.Width / (float)BW;
+            float sh = ClientSize.Height / (float)BH;
+            s = Math.Min(s, sh);
+            if (s < 0.4f || s > 8f) return;
+            if (Math.Abs(s - Ui.S) > 0.02f) { Ui.S = s; Build(); Switch(page); RequestRefresh(); }
+        }
+
+        // ---------------- 构建 ----------------
+        private void Build()
+        {
+            SuspendLayout();
+            foreach (Control c in Controls.Cast<Control>().ToArray()) { Controls.Remove(c); c.Dispose(); }
+            cards = new StatCard[4];
+            vcards = new StatCard[3];
+            navs.Clear();
+            pages.Clear();
+
+            BuildTop();
+            BuildSide();
+            BuildPages();
+            try { using (var p = Gfx.Round(new Rectangle(0, 0, Width, Height), Ui.P(16))) Region = new Region(p); } catch { }
+
+            builtW = ClientSize.Width;
+            ResumeLayout();
+            RepaintAll();
+        }
+
+        /// <summary>整窗 + 全部子窗口立刻重画（含擦除）。重建/切页后必须调用，否则旧像素残留成"重影"。</summary>
+        private void RepaintAll()
+        {
+            if (!IsHandleCreated) return;
+            Native.RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero,
+                Native.RDW_INVALIDATE | Native.RDW_ERASE | Native.RDW_ALLCHILDREN | Native.RDW_UPDATENOW);
+        }
+
+        private void BuildTop()
+        {
+            var top = new Panel { Location = new Point(0, 0), Size = new Size(ClientSize.Width, Ui.P(TOP)), BackColor = Pal.Bg };
+            top.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) { Native.ReleaseCapture(); Native.SendMessage(Handle, 0xA1, 0x2, 0); } };
+            Controls.Add(top);
+
+            var logo = new Panel { Location = Ui.Pt(18, 14), Size = Ui.Sz(28, 28), BackColor = Pal.Accent };
+            logo.Paint += (s, e) =>
+            {
+                var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var b = new LinearGradientBrush(logo.ClientRectangle, Pal.Accent, Pal.Accent2, 45f))
+                using (var path = Gfx.Round(new Rectangle(0, 0, logo.Width - 1, logo.Height - 1), Ui.P(8)))
+                    g.FillPath(b, path);
+                using (var f = Ui.F("Segoe UI", 11f, FontStyle.Bold))
+                    TextRenderer.DrawText(g, "L", f, logo.ClientRectangle, Color.White,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            };
+            top.Controls.Add(logo);
+
+            top.Controls.Add(new Label { Text = "LX04 控制中心", ForeColor = Pal.Text, AutoSize = true, Location = Ui.Pt(54, 8), Font = Ui.F("Microsoft YaHei UI", 11f, FontStyle.Bold) });
+            top.Controls.Add(new Label { Text = "桥接 · 守护 · SSH · 语音", ForeColor = Color.FromArgb(104, 112, 132), AutoSize = true, Location = Ui.Pt(54, 31), Font = Ui.F("Microsoft YaHei UI", 7.5f) });
+
+            string sample = "● 桥接未连接";
+            var fPill = Ui.F("Microsoft YaHei UI", 8.5f);
+            int pillW = TextRenderer.MeasureText(sample, fPill, Size.Empty, TextFormatFlags.NoPadding).Width + Ui.P(26);
+            int rightEdge = ClientSize.Width - Ui.P(16);
+
+            var cl = new RoundBtn { Text = "✕", Size = Ui.Sz(32, 26), Radius = 7, BaseColor = Pal.Card, HoverColor = Color.FromArgb(180, 40, 50), Font = Ui.F("Segoe UI", 8f) };
+            cl.Location = new Point(rightEdge - cl.Width, Ui.P(15));
+            cl.Click += (s, e) => Close();
+            top.Controls.Add(cl);
+
+            var mn = new RoundBtn { Text = "—", Size = Ui.Sz(32, 26), Radius = 7, BaseColor = Pal.Card, HoverColor = Pal.BtnHover, Font = Ui.F("Segoe UI", 9f) };
+            mn.Location = new Point(cl.Left - Ui.P(8) - mn.Width, Ui.P(15));
+            mn.Click += (s, e) => WindowState = FormWindowState.Minimized;
+            top.Controls.Add(mn);
+
+            pill = new Panel { Location = new Point(mn.Left - Ui.P(15) - pillW, Ui.P(14)), Size = new Size(pillW, Ui.P(28)), BackColor = Pal.Card, Cursor = Cursors.Hand };
+            pill.Click += (s, e) => Switch(1);
+            pill.Paint += (s, e) =>
+            {
+                var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var path = Gfx.Round(new Rectangle(0, 0, pill.Width - 1, pill.Height - 1), Ui.P(14)))
+                {
+                    using (var b = new SolidBrush(Pal.Card)) g.FillPath(b, path);
+                    using (var pen = new Pen(Pal.Line)) g.DrawPath(pen, path);
+                }
+            };
+            top.Controls.Add(pill);
+
+            pillText = new Label
+            {
+                Text = "● 检测中",
+                ForeColor = Pal.Muted,
+                AutoSize = false,
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = fPill,
+                BackColor = Pal.Card
+            };
+            pillText.Click += (s, e) => Switch(1);
+            pill.Controls.Add(pillText);
+        }
+
+        private void BuildSide()
+        {
+            var side = new Panel { Location = new Point(0, Ui.P(TOP)), Size = new Size(Ui.P(SIDE), ClientSize.Height - Ui.P(TOP)), BackColor = Pal.Side };
+            side.Paint += (s, e) => { using (var p = new Pen(Pal.Line)) e.Graphics.DrawLine(p, side.Width - 1, 0, side.Width - 1, side.Height); };
+            Controls.Add(side);
+
+            string[] names = { "总览", "连接", "后台组件", "运行日志", "语音控制", "日程编辑" };
+            string[] glyphs = { "◈", "⇄", "▤", "▣", "✦", "▦" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                var n = new NavBtn { Text = names[i], Glyph = glyphs[i], Location = Ui.Pt(8, 14 + i * 42), Size = Ui.Sz(SIDE - 16, 38), Font = Ui.F("Microsoft YaHei UI", 9.5f) };
+                int idx = i;
+                n.Click += (s, e) => Switch(idx);
+                navs.Add(n);
+                side.Controls.Add(n);
+            }
+
+            string buildTag = "v3.2";
+            try { buildTag = "v3.2 · " + System.IO.File.GetLastWriteTime(Application.ExecutablePath).ToString("MM-dd HH:mm"); } catch { }
+            var ver = new Label { Text = buildTag, ForeColor = Color.FromArgb(78, 86, 104), BackColor = Pal.Side, AutoSize = true, Font = Ui.F("Consolas", 7.5f) };
+            ver.Location = new Point(Ui.P(14), side.Height - Ui.P(26));
+            side.Controls.Add(ver);
+        }
+
+        private Panel NewPage(int index)
+        {
+            var p = new Panel
+            {
+                Location = new Point(Ui.P(SIDE), Ui.P(TOP)),
+                Size = new Size(ClientSize.Width - Ui.P(SIDE), ClientSize.Height - Ui.P(TOP)),
+                BackColor = Pal.Bg,
+                AutoScroll = index != 3
+            };
+            pages.Add(p);
+            Controls.Add(p);
+            try
+            {
+                typeof(Control).GetProperty("DoubleBuffered",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    .SetValue(p, true, null);
+            }
+            catch { }
+            return p;
+        }
+
+        private void BuildPages()
+        {
+            int cw = ContentWidth();
+            BuildOverview(NewPage(0), cw);
+            BuildConnect(NewPage(1), cw);
+            BuildModules(NewPage(2), cw);
+            BuildLog(NewPage(3), cw);
+            BuildVoice(NewPage(4), cw);
+            BuildAgenda(NewPage(5), cw);
+        }
+
+        private int ContentWidth()
+        {
+            int w = ClientSize.Width - Ui.P(SIDE);
+            return Math.Max(Ui.P(320), w - Ui.P(PAD) * 2 - Ui.P(6));
+        }
+
+        private int Section(Control parent, int x, int y, string text)
+        {
+            var lb = new Label
+            {
+                Text = text,
+                ForeColor = Color.FromArgb(112, 120, 140),
+                AutoSize = true,
+                Location = new Point(x, y),
+                Font = Ui.F("Microsoft YaHei UI", 8.5f, FontStyle.Bold)
+            };
+            parent.Controls.Add(lb);
+            return y + lb.Height + Ui.P(6);
+        }
+
+        /// <summary>把按钮排成一行；放不下就自动换行，永不叠字。</summary>
+        private int Row(Control parent, int x, int y, int right, int h, params Control[] items)
+        {
+            int gap = Ui.P(12);
+            int cx = x, cy = y;
+            foreach (var c in items)
+            {
+                c.Height = h;
+                if (c.Width < Ui.P(40)) c.Width = Ui.P(88);
+                if (cx > x && cx + c.Width > right) { cx = x; cy += h + gap; }
+                c.Location = new Point(cx, cy);
+                parent.Controls.Add(c);
+                cx += c.Width + gap;
+            }
+            return cy + h;
+        }
+
+        private Label Block(Control parent, int x, int y, int w, string text, Color c, float pt, FontStyle fs = FontStyle.Regular)
+        {
+            var f = Ui.F("Microsoft YaHei UI", pt, fs);
+            var sz = TextRenderer.MeasureText(text, f, new Size(w, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+            var lb = new Label
+            {
+                Text = text,
+                Location = new Point(x, y),
+                Size = new Size(w, sz.Height + Ui.P(4)),
+                ForeColor = c,
+                BackColor = Pal.Bg,
+                Font = f,
+                AutoSize = false
+            };
+            parent.Controls.Add(lb);
+            return lb;
+        }
+
+        private RoundBtn Btn(string text, Color bg, Color fg, Action act, bool ghost = false, double minW = 0, float pt = 9.5f)
+        {
+            var f = Ui.F("Microsoft YaHei UI", pt);
+            int tw = TextRenderer.MeasureText(text, f, Size.Empty, TextFormatFlags.NoPadding).Width;
+            var b = new RoundBtn { Text = text, BaseColor = bg, TextColor = fg, Ghost = ghost, Font = f };
+            b.Click += (s, e) => { if (!busy) act(); };
+            // 宽度用这里的测量值直接落定，不经过控件状态，避免 0 宽导致下一个控件压上来
+            b.Width = Math.Max(Math.Max(Ui.P(minW), Ui.P(88)), tw + Ui.P(34));
+            return b;
+        }
+
+        // ---------------- 总览 ----------------
+        private void BuildOverview(Panel pg, int cw)
+        {
+            int pad = Ui.P(PAD), y = Ui.P(16);
+            int gap = Ui.P(12);
+            int cardW = (cw - gap * 3) / 4;
+            string[] caps = { "设备链路", "桥接隧道", "仪表盘服务", "SSH 通道" };
+            Color[] cols = { Pal.Accent2, Pal.Accent, Pal.Violet, Pal.Ok };
+            for (int i = 0; i < 4; i++)
+            {
+                cards[i] = new StatCard
+                {
+                    Caption = caps[i],
+                    AccentColor = cols[i],
+                    Location = new Point(pad + i * (cardW + gap), y),
+                    Size = new Size(cardW, Ui.P(104)),
+                    Value = "—"
+                };
+                pg.Controls.Add(cards[i]);
+            }
+            y += Ui.P(104) + Ui.P(18);
+
+            y = Section(pg, pad, y, "快捷操作");
+            var b1 = Btn("一键重连", Pal.Accent, Color.White, () => RunOp("一键重连", () => Core.Reconnect()), false, 0);
+            b1.HoverColor = Color.FromArgb(77, 145, 248);
+            var b2 = Btn("SSH 终端", Color.FromArgb(16, 122, 87), Color.White, () => { Core.OpenSsh(); Log("SSH 窗口已打开（端口 2222）"); });
+            b2.HoverColor = Color.FromArgb(22, 140, 100);
+            var b3 = Btn("打开网页", Pal.Btn, Pal.Text, () => Process.Start("http://127.0.0.1:" + Core.DD_PORT + "/"), true);
+            var b4 = Btn("一键收尾", Color.FromArgb(127, 29, 29), Color.White, () => RunOp("一键收尾", () =>
+            {
+                if (MessageBox.Show("停止全部后台组件、清空 reverse / SSH 隧道并关闭 adb 服务？\r\n\r\n适合关电脑前使用，下次要用请点「启动全部」或「一键重连」。",
+                        "一键收尾", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                    return new List<string> { "已取消收尾" };
+                return Core.Shutdown();
+            }));
+            b4.HoverColor = Color.FromArgb(165, 38, 38);
+            y = Row(pg, pad, y, pad + cw, Ui.P(40), b1, b2, b3, b4) + Ui.P(16);
+
+            info = new InfoBox { Location = new Point(pad, y), Size = new Size(cw, Ui.P(160)) };
+            pg.Controls.Add(info);
+            y += Ui.P(160) + Ui.P(14);
+
+            y = Section(pg, pad, y, "最近日志");
+            int rest = Math.Max(Ui.P(90), pg.Height - y - Ui.P(18));
+            miniLog = new Label
+            {
+                ForeColor = Color.FromArgb(150, 158, 176),
+                Location = new Point(pad, y),
+                Size = new Size(cw, rest),
+                Font = Ui.F("Consolas", 8f),
+                AutoSize = false
+            };
+            pg.Controls.Add(miniLog);
+            pg.AutoScrollMinSize = new Size(0, y + rest + Ui.P(10));
+        }
+
+        // ---------------- 连接 ----------------
+        private void BuildConnect(Panel pg, int cw)
+        {
+            int pad = Ui.P(PAD), y = Ui.P(16);
+            y = Section(pg, pad, y, "主操作");
+            y = Row(pg, pad, y, pad + cw, Ui.P(42),
+                Btn("一键重连", Pal.Accent, Color.White, () => RunOp("一键重连", () => Core.Reconnect()), false, 0),
+                Btn("断开桥接", Color.FromArgb(120, 53, 15), Color.White, () => RunOp("断开桥接", () => Core.DisconnectBridge()))) + Ui.P(18);
+
+            y = Section(pg, pad, y, "服务维护");
+            var more = Btn("更多 ▾", Pal.Btn, Pal.Text, () => { }, true);
+            var menu = DarkMenu();
+            menu.Items.Add("仅补 SSH 隧道（音乐/天气/监控）", null, (s, e) => RunOp("补 SSH 隧道", () => Core.EnsureSshForward()));
+            menu.Items.Add("打开音乐副屏", null, (s, e) => RunOp("音乐副屏", () =>
+            {
+                var r = Core.Run("powershell", @"-NoProfile -ExecutionPolicy Bypass -File ""C:\lx04\diy\Start-LX04Music.ps1""", 60000, @"C:\lx04\diy");
+                return new List<string> { r.code == 0 ? "✔ 音乐副屏已启动" : "✘ 启动失败：" + r.output.Trim() };
+            }));
+            menu.Items.Add("修复 USB 链路", null, (s, e) => RunOp("修复 USB 链路", () => Core.RestartAdb()));
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("一键收尾（关电脑前）", null, (s, e) => RunOp("一键收尾", () =>
+            {
+                if (MessageBox.Show("停止全部后台组件、清空隧道并关闭 adb 服务？", "一键收尾",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                    return new List<string> { "已取消收尾" };
+                return Core.Shutdown();
+            }));
+            menu.Items.Add("停止全部后台组件", null, (s, e) => RunOp("停止全部", () => Core.StopAll()));
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("打开项目目录", null, (s, e) => Process.Start("explorer.exe", @"C:\lx04"));
+            more.Click += (s, e) => menu.Show(more, new Point(0, more.Height + Ui.P(4)));
+
+            y = Row(pg, pad, y, pad + cw, Ui.P(40),
+                Btn("重启 ADB", Pal.Btn, Pal.Text, () => RunOp("重启 ADB", () => Core.RestartAdb())),
+                Btn("重启 DroidDeck", Pal.Btn, Pal.Text, () => RunOp("重启 DroidDeck", () => Core.RestartDeck())),
+                Btn("重启设备端 App", Pal.Btn, Pal.Text, () => RunOp("重启 Deck App", () => Core.RestartDeckApp())),
+                more) + Ui.P(18);
+
+            var tip = Block(pg, pad, y, cw,
+                "排查顺序：① 一键重连（补 reverse）→ ② 重启设备端 App → ③ 重启 DroidDeck → ④ 重启 ADB。\r\n" +
+                "断连根因通常是 adb server 重启 / USB 重插 / 设备重启清掉了 reverse 隧道，而设备和电脑不在同一网段，没有回落路径。",
+                Pal.Muted, 8.5f);
+            y = tip.Bottom + Ui.P(14);
+
+            info2 = new InfoBox { Location = new Point(pad, y), Size = new Size(cw, Ui.P(160)) };
+            pg.Controls.Add(info2);
+            pg.AutoScrollMinSize = new Size(0, y + Ui.P(170));
+        }
+
+        // ---------------- 后台组件 ----------------
+        private void BuildModules(Panel pg, int cw)
+        {
+            int pad = Ui.P(PAD), y = Ui.P(16);
+            int listH = Ui.P(28 + 7 * 28 + 12);
+            list = new ModuleList { Location = new Point(pad, y), Size = new Size(cw, listH) };
+            pg.Controls.Add(list);
+            y += listH + Ui.P(16);
+
+            var more2 = Btn("更多 ▾", Pal.Btn, Pal.Text, () => { }, true);
+            var menu2 = DarkMenu();
+            menu2.Items.Add("打开音箱控台", null, (s, e) => { Core.OpenDeckOnDevice(); Log("已在音箱上打开快捷控台"); });
+            menu2.Items.Add("修复 USB 链路", null, (s, e) => RunOp("修复 USB 链路", () => Core.RestartAdb()));
+            menu2.Items.Add("打开项目目录", null, (s, e) => Process.Start("explorer.exe", @"C:\lx04"));
+            more2.Click += (s, e) => menu2.Show(more2, new Point(0, more2.Height + Ui.P(4)));
+
+            y = Row(pg, pad, y, pad + cw, Ui.P(40),
+                Btn("启动全部", Pal.Btn, Pal.Text, () => RunOp("启动全部", () => Core.StartAll())),
+                Btn("停止全部", Color.FromArgb(127, 29, 29), Color.White, () => RunOp("停止全部", () => Core.StopAll())),
+                Btn("重启选中", Pal.Btn, Pal.Text, RestartSelected),
+                more2) + Ui.P(14);
+
+            guard = new CheckBox
+            {
+                Text = "窗口打开时自动补隧道（reverse + SSH，10 秒巡检）",
+                ForeColor = Pal.Muted,
+                BackColor = Pal.Bg,
+                FlatStyle = FlatStyle.Flat,
+                AutoSize = true,
+                Location = new Point(pad, y),
+                Font = Ui.F("Microsoft YaHei UI", 8.5f)
+            };
+            pg.Controls.Add(guard);
+            pg.AutoScrollMinSize = new Size(0, y + guard.Height + Ui.P(12));
+        }
+
+        // ---------------- 日志 ----------------
+        private void BuildLog(Panel pg, int cw)
+        {
+            int pad = Ui.P(PAD);
+            logBox = new TextBox
+            {
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                Location = new Point(pad, Ui.P(16)),
+                Size = new Size(cw, Math.Max(Ui.P(120), pg.Height - Ui.P(16) - Ui.P(62))),
+                BackColor = Color.FromArgb(13, 15, 20),
+                ForeColor = Color.FromArgb(190, 198, 214),
+                BorderStyle = BorderStyle.None,
+                Font = Ui.F("Consolas", 8.5f)
+            };
+            if (buffer.Count > 0) logBox.Text = string.Join("\r\n", buffer) + "\r\n";
+            pg.Controls.Add(logBox);
+            try { Native.SetWindowTheme(logBox.Handle, "DarkMode_Explorer", null); } catch { }
+
+            var clr = Btn("清空", Pal.Btn, Pal.Muted, () => { logBox.Clear(); buffer.Clear(); if (miniLog != null) miniLog.Text = ""; }, false, 80);
+            clr.Height = Ui.P(32);
+            clr.Location = new Point(pad, pg.Height - Ui.P(46));
+            pg.Controls.Add(clr);
+        }
+
+        // ---------------- 语音控制 ----------------
+        private void BuildVoice(Panel pg, int cw)
+        {
+            int pad = Ui.P(PAD), y = Ui.P(16);
+            int gap = Ui.P(12);
+            int cardW = (cw - gap * 2) / 3;
+            string[] caps = { "语音桥接", "播报门", "宠物任务桥" };
+            Color[] cols = { Pal.Accent, Pal.Accent2, Pal.Violet };
+            for (int i = 0; i < 3; i++)
+            {
+                vcards[i] = new StatCard
+                {
+                    Caption = caps[i],
+                    AccentColor = cols[i],
+                    Location = new Point(pad + i * (cardW + gap), y),
+                    Size = new Size(cardW, Ui.P(104)),
+                    Value = "—"
+                };
+                pg.Controls.Add(vcards[i]);
+            }
+            y += Ui.P(104) + Ui.P(16);
+
+            y = Row(pg, pad, y, pad + cw, Ui.P(40),
+                Btn("启动语音", Pal.Accent, Color.White, () => RunOp("启动语音", () => Core.StartVoice())),
+                Btn("停止语音", Color.FromArgb(127, 29, 29), Color.White, () => RunOp("停止语音", () => Core.StopVoice())),
+                Btn("重启语音", Pal.Btn, Pal.Text, () => RunOp("重启语音", () =>
+                {
+                    var l = Core.StopVoice();
+                    l.AddRange(Core.StartVoice());
+                    return l;
+                })),
+                Btn("打开语音说明", Pal.Btn, Pal.Text, () => Process.Start("notepad.exe", @"C:\lx04\diy\voice\README.md"), true)) + Ui.P(12);
+
+            notify = new CheckBox
+            {
+                Text = "任务完成播报（等同说：大肥鱼，打开/关闭任务播报）",
+                ForeColor = Pal.Muted,
+                BackColor = Pal.Bg,
+                FlatStyle = FlatStyle.Flat,
+                AutoSize = true,
+                Location = new Point(pad, y),
+                Font = Ui.F("Microsoft YaHei UI", 8.5f)
+            };
+            notify.CheckedChanged += (s, e) =>
+            {
+                if (syncing) return;
+                if (Core.SetVoiceNotify(notify.Checked))
+                    Log(notify.Checked ? "已开启任务完成播报" : "已关闭任务完成播报");
+                else Log("✘ 写入 config.json 失败");
+            };
+            pg.Controls.Add(notify);
+            y += notify.Height + Ui.P(14);
+
+            var usage = Block(pg, pad, y, cw,
+                "用法：先喊「小爱同学」等它应答，再说「大肥鱼，打开计算器」。\r\n" +
+                "「大肥鱼」是口令前缀，不是独立唤醒词；只有这个前缀开头的完整口令才由电脑执行，其余仍交给原厂小爱。",
+                Color.FromArgb(168, 176, 196), 8.5f);
+            y = usage.Bottom + Ui.P(12);
+
+            cheat = new CheatPanel { Location = new Point(pad, y), Size = new Size(cw, Math.Max(Ui.P(140), pg.Height - y - Ui.P(24))) };
+            cheat.Items = VoiceCheats();
+            pg.Controls.Add(cheat);
+            pg.AutoScrollMinSize = new Size(0, y + cheat.Height + Ui.P(8));
+        }
+
+        private static List<CheatPanel.Item> VoiceCheats()
+        {
+            var list = new List<CheatPanel.Item>();
+            void G(string g, string[][] rows)
+            {
+                foreach (var r in rows) list.Add(new CheatPanel.Item { Group = g, Phrase = r[0], Desc = r[1] });
+            }
+            G("基础 / 电脑操作", new[]
+            {
+                new[] { "大肥鱼", "播报已连接" },
+                new[] { "大肥鱼，测试", "播报「大肥鱼在，电脑控制已连接」" },
+                new[] { "大肥鱼，打开计算器", "打开 Windows 计算器" },
+                new[] { "大肥鱼，打开哔哩哔哩", "打开 B 站客户端" },
+                new[] { "大肥鱼，关闭哔哩哔哩", "正常关闭 B 站客户端" },
+                new[] { "大肥鱼，声音大一点 / 小一点", "调整电脑音量" },
+            });
+            G("媒体控制", new[]
+            {
+                new[] { "大肥鱼，暂停音乐 / 继续音乐", "控制系统媒体会话" },
+                new[] { "大肥鱼，下一首 / 上一首", "切换当前播放器曲目" },
+                new[] { "大肥鱼，电脑忙完了吗", "播报宠物桥任务状态" },
+                new[] { "大肥鱼，查额度", "播报剩余额度" },
+            });
+            G("音箱屏幕切换", new[]
+            {
+                new[] { "大肥鱼，打开额度", "双额度全景页" },
+                new[] { "大肥鱼，打开时钟 / 陪伴时钟", "陪伴时钟页" },
+                new[] { "大肥鱼，切换女仆 / 猫咪 / 小蟹", "切换桌面角色" },
+                new[] { "大肥鱼，切换GPT / Claude / Gemini / DeepSeek", "四大拟人立绘" },
+                new[] { "大肥鱼，打开硬件监控 / 打开监控大字", "PC 硬件监控副屏" },
+                new[] { "大肥鱼，打开音乐副屏 / 打开黑胶", "黑胶音乐副屏与反控台" },
+                new[] { "大肥鱼，打开翻页时钟 / 打开番茄钟", "离线时钟 / 专注屏" },
+                new[] { "大肥鱼，打开控台 / 打开宏键盘", "DIY 中枢 / 无线宏键盘" },
+                new[] { "大肥鱼，打开天气 / 打开待办", "天气与待办立牌" },
+                new[] { "大肥鱼，换壁纸 / 上一张壁纸", "切换本地壁纸" },
+                new[] { "大肥鱼，暂停壁纸 / 继续壁纸", "控制壁纸播放" },
+                new[] { "大肥鱼，打开壁纸 / 打开宠物", "切换显示应用" },
+                new[] { "大肥鱼，关闭任务播报 / 打开任务播报", "保存任务播报开关" },
+            });
+            return list;
+        }
+
+        // ---------------- 日程编辑 ----------------
+        private void BuildAgenda(Panel pg, int cw)
+        {
+            int pad = Ui.P(PAD), y = Ui.P(16);
+            int listW = (int)(cw * 0.56);
+            int rightX = pad + listW + Ui.P(22);
+            int rightW = Math.Max(Ui.P(260), cw - listW - Ui.P(22));
+            int listH = Math.Max(Ui.P(260), pg.Height - Ui.P(92));
+
+            todoList = new TodoList { Location = new Point(pad, y), Size = new Size(listW, listH) };
+            todoList.Toggle += it =>
+            {
+                int idx = todoList.Items.IndexOf(it);
+                var err = Core.ToggleTodo(it.Id, idx, !it.Done);
+                if (err != null) { Log("✘ " + err); return; }
+                Log((it.Done ? "已取消完成：" : "已标记完成：") + it.Text);
+                RequestRefresh();
+            };
+            todoList.Pick += it =>
+            {
+                editingId = it.Id;
+                todoText.Text = it.Text;
+                todoTag.Text = it.Tag;
+                agendaHint.Text = "正在编辑：「" + it.Text + "」—— 改完点「保存修改」，或直接点「添加」当新条目。";
+            };
+            pg.Controls.Add(todoList);
+
+            int ry = y;
+            var l1 = Block(pg, rightX, ry, rightW, "内容（≤40 字）", Pal.Muted, 8.5f);
+            ry = l1.Bottom + Ui.P(5);
+            todoText = new TextBox
+            {
+                Location = new Point(rightX, ry),
+                Size = new Size(rightW, Ui.P(30)),
+                Font = Ui.F("Microsoft YaHei UI", 9.5f),
+                BackColor = Color.FromArgb(16, 19, 26),
+                ForeColor = Pal.Text,
+                BorderStyle = BorderStyle.FixedSingle
+            };
+            pg.Controls.Add(todoText);
+            ry += Ui.P(30) + Ui.P(12);
+
+            var l2 = Block(pg, rightX, ry, rightW, "分类（≤8 字，留空即「待办」）", Pal.Muted, 8.5f);
+            ry = l2.Bottom + Ui.P(5);
+            todoTag = new TextBox
+            {
+                Location = new Point(rightX, ry),
+                Size = new Size(rightW, Ui.P(30)),
+                Font = Ui.F("Microsoft YaHei UI", 9.5f),
+                BackColor = Color.FromArgb(16, 19, 26),
+                ForeColor = Pal.Text,
+                BorderStyle = BorderStyle.FixedSingle
+            };
+            pg.Controls.Add(todoTag);
+            ry += Ui.P(30) + Ui.P(16);
+
+            ry = Row(pg, rightX, ry, rightX + rightW, Ui.P(38),
+                Btn("添加", Pal.Accent, Color.White, AddAgenda),
+                Btn("保存修改", Pal.Btn, Pal.Text, SaveAgenda),
+                Btn("删除", Color.FromArgb(127, 29, 29), Color.White, DeleteAgenda)) + Ui.P(12);
+
+            ry = Row(pg, rightX, ry, rightX + rightW, Ui.P(38),
+                Btn("完成 / 取消完成", Pal.Btn, Pal.Text, ToggleAgenda),
+                Btn("清空已完成", Pal.Btn, Pal.Text, ClearDoneAgenda, true)) + Ui.P(14);
+
+            agendaHint = Block(pg, rightX, ry, rightW,
+                "点左边方框可直接打勾（音箱上点同一行也会同步回来）；点整行选中后可删除或完成。改完保存，立牌 1~2 秒刷新。",
+                Color.FromArgb(140, 148, 168), 8.5f);
+            pg.AutoScrollMinSize = new Size(0, Math.Max(y + listH + Ui.P(16), ry + agendaHint.Height + Ui.P(16)));
+        }
+
+        private void AddAgenda()
+        {
+            if (todoText == null) return;
+            var err = Core.AddTodo(todoText.Text, todoTag.Text);
+            if (err != null) { Log("✘ " + err); return; }
+            Log("已添加日程：" + todoText.Text.Trim());
+            todoText.Clear();
+            todoTag.Clear();
+            editingId = null;
+            agendaHint.Text = "已写入 todos.json，立牌 1~2 秒内同步。";
+            RequestRefresh();
+        }
+
+        private void SaveAgenda()
+        {
+            if (todoText == null) return;
+            if (string.IsNullOrEmpty(editingId)) { Log("先在左边选一条要改的日程"); return; }
+            int idx = todoList != null ? todoList.Items.FindIndex(x => x.Id == editingId) : -1;
+            var err = Core.UpdateTodo(editingId, idx, todoText.Text, todoTag.Text);
+            if (err != null) { Log("✘ " + err); return; }
+            Log("已保存修改：" + todoText.Text.Trim());
+            agendaHint.Text = "已保存，立牌 1~2 秒内同步。";
+            RequestRefresh();
+        }
+
+        private void DeleteAgenda()
+        {
+            if (todoList == null || todoList.Selected < 0 || todoList.Selected >= todoList.Items.Count)
+            { Log("先在左边选一条要删的日程"); return; }
+            var it = todoList.Items[todoList.Selected];
+            var err = Core.DeleteTodo(it.Id, todoList.Selected);
+            if (err != null) { Log("✘ " + err); return; }
+            Log("已删除日程：" + it.Text);
+            editingId = null;
+            if (todoText != null) { todoText.Clear(); todoTag.Clear(); }
+            RequestRefresh();
+        }
+
+        private void ToggleAgenda()
+        {
+            if (todoList == null || todoList.Selected < 0 || todoList.Selected >= todoList.Items.Count)
+            { Log("先在左边选一条日程"); return; }
+            var it = todoList.Items[todoList.Selected];
+            var err = Core.ToggleTodo(it.Id, todoList.Selected, !it.Done);
+            if (err != null) { Log("✘ " + err); return; }
+            Log((it.Done ? "已取消完成：" : "已标记完成：") + it.Text);
+            RequestRefresh();
+        }
+
+        private void ClearDoneAgenda()
+        {
+            var err = Core.ClearDoneTodos();
+            if (err != null) { Log("✘ " + err); return; }
+            Log("已清空所有已完成日程");
+            RequestRefresh();
+        }
+
+        private ContextMenuStrip DarkMenu()
+        {            var m = new ContextMenuStrip
+            {
+                BackColor = Color.FromArgb(22, 26, 34),
+                ForeColor = Pal.Text,
+                Font = Ui.F("Microsoft YaHei UI", 9f),
+                ShowImageMargin = false,
+                Padding = new Padding(Ui.P(4))
+            };
+            m.Renderer = new DarkRenderer();
+            return m;
+        }
+
+        // ---------------- 行为 ----------------
+        private void Switch(int idx)
+        {
+            if (idx < 0 || idx >= pages.Count) return;
+            page = idx;
+            for (int i = 0; i < pages.Count; i++) pages[i].Visible = i == idx;
+            for (int i = 0; i < navs.Count; i++) { navs[i].Active = i == idx; navs[i].Invalidate(); }
+            // 切页时把新页面整块重画 + 整窗刷新，避免上一页残留
+            pages[idx].BringToFront();
+            RepaintAll();
+        }
+
+        public void SetPage(int idx) { pendingPage = idx; if (pages.Count > 0) Switch(idx); }
+
+        private void RestartSelected()
+        {
+            if (list == null || list.Selected < 0 || list.Selected >= list.Items.Count) { Log("先在列表里选一行"); return; }
+            var m = list.Items[list.Selected];
+            RunOp("重启 " + m.Name, () => Core.RestartModule(m));
+        }
+
+        private void RunOp(string title, Func<List<string>> work)
+        {
+            if (busy) { Log("上一个操作还没结束"); return; }
+            busy = true;
+            Log("== " + title + " ==");
+            Task.Run(() =>
+            {
+                List<string> lines;
+                try { lines = work(); }
+                catch (Exception ex) { lines = new List<string> { "异常: " + ex.Message }; }
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        foreach (var l in lines) Log(l);
+                        busy = false;
+                        RequestRefresh();
+                    }));
+                }
+                catch { busy = false; }
+            });
+        }
+
+        private void GuardTick(object s, EventArgs e)
+        {
+            if (guard == null || !guard.Checked || busy) return;
+            Task.Run(() =>
+            {
+                if (!Core.DeviceOnline()) return;
+                bool missingRev = !Core.HasReverse;
+                bool missingFwd = !Core.HasSshForward;
+                if (!missingRev && !missingFwd) return;
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (busy) return;
+                        Log("检测到隧道丢失（" + (missingRev ? "reverse " : "") + (missingFwd ? "ssh-forward" : "") + "），自动补建…");
+                        RunOp("自动补建隧道", () => Core.EnsureReverse());
+                    }));
+                }
+                catch { }
+            });
+        }
+
+        private void Log(string msg)
+        {
+            string line = $"[{DateTime.Now:HH:mm:ss}] {msg}";
+            buffer.Add(line);
+            if (buffer.Count > 400) buffer.RemoveRange(0, buffer.Count - 400);
+            if (logBox != null && !logBox.IsDisposed) logBox.AppendText(line + "\r\n");
+            if (miniLog != null && !miniLog.IsDisposed)
+            {
+                var tail = buffer.Skip(Math.Max(0, buffer.Count - 6));
+                miniLog.Text = string.Join("\r\n", tail);
+            }
+        }
+
+        /// <summary>后台采集 + 前台套用：UI 线程不再等 adb / WMI，点击与切页始终跟手。</summary>
+        private void RequestRefresh()
+        {
+            if (refreshing || IsDisposed || !IsHandleCreated) return;
+            refreshing = true;
+            Task.Run(() =>
+            {
+                Core.Snapshot snap = null;
+                try { snap = Core.Capture(); } catch { }
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        refreshing = false;
+                        if (snap != null && !IsDisposed) ApplyStatus(snap);
+                    }));
+                }
+                catch { refreshing = false; }
+            });
+        }
+
+        private void ApplyStatus(Core.Snapshot s)
+        {
+            bool dev = s.Dev, rev = s.Rev, ddRun = s.DdRun, ddListen = s.DdListen, ssh = s.Ssh;
+            int conn = s.Conn, ddPid = s.DdPid;
+
+            if (cards[0] != null)
+            {
+                cards[0].Update(dev ? "在线" : "离线", "USB · " + Core.SERIAL, dev ? Pal.Ok : Pal.Err);
+                cards[1].Update(rev ? "已建立" : "缺失", $"连接 {conn} 条 · 18191", (rev && conn > 0) ? Pal.Ok : Pal.Err);
+                cards[2].Update(ddRun ? "运行中" : "未运行",
+                    ddRun ? $"PID {ddPid} · {(ddListen ? "监听中" : "未监听")}" : "DroidDeck 未启动",
+                    (ddRun && ddListen) ? Pal.Ok : Pal.Warn);
+                cards[3].Update(Core.SSH_PORT.ToString(), ssh ? "forward 已建立" : "未建立（点 SSH 会自动建）", ssh ? Pal.Ok : Pal.Muted);
+            }
+
+            string verdict = !dev ? "● 设备离线" : !rev ? "● 隧道丢失" : conn == 0 ? "● 客户端未连" : !ddRun ? "● 服务未启动" : "● 一切正常";
+            bool allOk = dev && rev && conn > 0 && ddRun;
+            if (pillText != null) { pillText.Text = verdict; pillText.ForeColor = allOk ? Pal.Ok : Pal.Err; }
+
+            var lines = new List<string>
+            {
+                (allOk ? "✔ 链路正常" : "✘ 链路异常") + "   " + verdict,
+                "device      : " + (dev ? "在线" : "离线") + "   (" + Core.SERIAL + ")",
+                "reverse     : " + (s.RevText.Length == 0 ? "空（隧道丢失）" : s.RevText.Replace("\n", " ; ")),
+                "bridge conn : " + conn + " 条  →  127.0.0.1:" + Core.DD_PORT,
+                "droiddeck   : " + (ddRun ? "PID " + ddPid + " / " + (ddListen ? "监听中" : "未监听") : "未运行"),
+                "ssh forward : " + (ssh ? "tcp:" + Core.SSH_PORT + " → 设备 2222 已建立" : "未建立（点一键重连自动补）"),
+                "net         : 设备与电脑不同网段，无 LAN 回落，只能靠 adb reverse"
+            };
+            if (info != null) info.SetLines(lines);
+            if (info2 != null) info2.SetLines(lines);
+
+            if (list != null)
+            {
+                int sel = list.Selected;
+                list.Items = s.Modules;
+                list.Selected = (sel >= 0 && sel < list.Items.Count) ? sel : -1;
+                list.Invalidate();
+            }
+
+            var vs = s.Voice ?? new Core.VoiceState();
+            if (vcards[0] != null)
+            {
+                vcards[0].Update(vs.Connected ? "已连接" : "未连接",
+                    vs.Connected ? $"PID {vs.Pid} · 触发词 {vs.Trigger}" : "点「启动语音」拉起",
+                    vs.Connected ? Pal.Ok : Pal.Err);
+                vcards[1].Update(vs.Gate ? "就绪" : "未就绪",
+                    vs.Gate ? "io.lx04.voicegate 已接管播报" : "口令出现时可能被原厂播报盖住",
+                    vs.Gate ? Pal.Ok : Pal.Warn);
+                vcards[2].Update(vs.Pet > 0 ? "运行中" : "未运行",
+                    vs.Pet > 0 ? $"PID {vs.Pet} · 任务状态源" : "宠物桥未启动",
+                    vs.Pet > 0 ? Pal.Ok : Pal.Muted);
+            }
+            if (notify != null && notify.Checked != vs.Notify)
+            {
+                syncing = true;
+                notify.Checked = vs.Notify;
+                syncing = false;
+            }
+
+            if (todoList != null && s.Todos != null)
+            {
+                var sig = string.Join("|", s.Todos.Select(t => t.Id + (t.Done ? "1" : "0") + t.Text + t.Tag));
+                if (sig != todoSig)
+                {
+                    todoSig = sig;
+                    string selId = (todoList.Selected >= 0 && todoList.Selected < todoList.Items.Count)
+                        ? todoList.Items[todoList.Selected].Id : null;
+                    todoList.Items = s.Todos;
+                    todoList.Selected = selId == null ? -1 : s.Todos.FindIndex(t => t.Id == selId);
+                    todoList.Invalidate();
+                }
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (var pen = new Pen(Color.FromArgb(46, 52, 68))) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        }
+    }
+
+    internal class DarkRenderer : ToolStripProfessionalRenderer
+    {
+        public DarkRenderer() : base(new DarkColors()) { }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Selected ? Color.White : Pal.Text;
+            base.OnRenderItemText(e);
+        }
+    }
+
+    internal class DarkColors : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground => Color.FromArgb(22, 26, 34);
+        public override Color MenuItemSelected => Color.FromArgb(48, 56, 74);
+        public override Color MenuItemBorder => Color.FromArgb(70, 80, 100);
+        public override Color MenuBorder => Color.FromArgb(48, 54, 68);
+        public override Color ImageMarginGradientBegin => Color.FromArgb(22, 26, 34);
+        public override Color ImageMarginGradientMiddle => Color.FromArgb(22, 26, 34);
+        public override Color ImageMarginGradientEnd => Color.FromArgb(22, 26, 34);
+        public override Color SeparatorDark => Color.FromArgb(48, 54, 68);
+        public override Color SeparatorLight => Color.FromArgb(48, 54, 68);
+    }
+
+    internal static class Native
+    {
+        public const uint SWP_NOMOVE = 0x0002;
+        public const uint SWP_NOZORDER = 0x0004;
+        public const uint SWP_NOACTIVATE = 0x0010;
+
+        [DllImport("user32.dll")] public static extern bool ReleaseCapture();
+        [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] public static extern int SetWindowTheme(IntPtr hWnd, string subApp, string subIdList);
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int cmd);
+        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
+        [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr hWnd, IntPtr updateRect, IntPtr updateRgn, uint flags);
+
+        public const uint RDW_INVALIDATE = 0x0001;
+        public const uint RDW_ERASE = 0x0004;
+        public const uint RDW_ALLCHILDREN = 0x0080;
+        public const uint RDW_UPDATENOW = 0x0100;
+    }
+
+    internal static class Program
+    {
+        [STAThread]
+        static void Main(string[] args)
+        {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+
+            if (args.Length >= 2 && args[0] == "--shot")
+            {
+                var f = new MainForm();
+                int pg = args.Length >= 3 ? int.Parse(args[2]) : 0;
+                var t = new System.Windows.Forms.Timer { Interval = 1800 };
+                t.Tick += (s, e) =>
+                {
+                    t.Stop();
+                    try
+                    {
+                        var bmp = new Bitmap(f.Width, f.Height);
+                        f.DrawToBitmap(bmp, new Rectangle(0, 0, f.Width, f.Height));
+                        bmp.Save(args[1], System.Drawing.Imaging.ImageFormat.Png);
+                        bmp.Dispose();
+                    }
+                    catch { }
+                    f.Close();
+                };
+                f.Shown += (s, e) => { f.SetPage(pg); t.Start(); };
+                Application.Run(f);
+                return;
+            }
+
+            if (args.Length >= 2 && args[0] == "--pwin")
+            {
+                var f = new MainForm();
+                int pg3 = args.Length >= 3 ? int.Parse(args[2]) : 0;
+                var t3 = new System.Windows.Forms.Timer { Interval = 2200 };
+                t3.Tick += (s, e) =>
+                {
+                    t3.Stop();
+                    try
+                    {
+                        using (var bmp = new Bitmap(Math.Max(1, f.Width), Math.Max(1, f.Height)))
+                        {
+                            using (var g = Graphics.FromImage(bmp))
+                            {
+                                IntPtr hdc = g.GetHdc();
+                                Native.PrintWindow(f.Handle, hdc, 2); // PW_RENDERFULLCONTENT：取合成后真实像素
+                                g.ReleaseHdc(hdc);
+                            }
+                            bmp.Save(args[1], System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                    }
+                    catch (Exception ex) { try { System.IO.File.WriteAllText(args[1] + ".err", ex.ToString()); } catch { } }
+                    f.Close();
+                };
+                f.Shown += (s, e) => { f.SetPage(pg3); t3.Start(); };
+                Application.Run(f);
+                return;
+            }
+
+            if (args.Length >= 2 && args[0] == "--livecap")
+            {
+                var f = new MainForm { TopMost = true };
+                int pg2 = args.Length >= 3 ? int.Parse(args[2]) : 0;
+                var t2 = new System.Windows.Forms.Timer { Interval = 2600 };
+                t2.Tick += (s, e) =>
+                {
+                    t2.Stop();
+                    try
+                    {
+                        var r = f.Bounds;
+                        using (var bmp = new Bitmap(r.Width, r.Height))
+                        {
+                            using (var g = Graphics.FromImage(bmp))
+                                g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+                            bmp.Save(args[1], System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                    }
+                    catch (Exception ex) { try { System.IO.File.WriteAllText(args[1] + ".err", ex.ToString()); } catch { } }
+                    f.Close();
+                };
+                f.Shown += (s, e) => { f.SetPage(pg2); f.Activate(); t2.Start(); };
+                Application.Run(f);
+                return;
+            }
+
+            if (args.Length >= 1 && args[0] == "--shutdown")
+            {
+                var lines = Core.Shutdown();
+                try { System.IO.File.WriteAllLines(System.IO.Path.Combine(AppContext.BaseDirectory, "shutdown.log"), lines); } catch { }
+                return;
+            }
+
+            if (args.Length >= 2 && args[0] == "--todo-selftest")
+            {
+                // 日程读写自检：在临时文件上跑增改勾删，结果写入 args[1]
+                var tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lx04-todos-selftest.json");
+                System.IO.File.WriteAllText(tmp, "[]", new System.Text.UTF8Encoding(false));
+                var realPath = Core.TODOS_PATH;
+                Core.TODOS_PATH = tmp;
+                var o = new List<string>();
+                try
+                {
+                    o.Add("add1 = " + (Core.AddTodo("测试一", "工作") ?? "ok"));
+                    System.Threading.Thread.Sleep(5);
+                    o.Add("add2 = " + (Core.AddTodo("测试二", "") ?? "ok"));
+                    o.Add("add3 = " + (Core.AddTodo("超过四十字的超长内容测试超过四十字的超长内容测试超过四十字的超长内容测试", "x") ?? "ok"));
+                    var items = Core.LoadTodos();
+                    o.Add("count = " + items.Count + " | ids 唯一 = " + (items.Select(x => x.Id).Distinct().Count() == items.Count));
+                    if (items.Count > 0)
+                    {
+                        o.Add("update = " + (Core.UpdateTodo(items[0].Id, 0, "测试一改", "组会") ?? "ok"));
+                        o.Add("toggle = " + (Core.ToggleTodo(items[0].Id, 0, true) ?? "ok"));
+                        o.Add("after = " + Core.LoadTodos()[0].Text + "/" + Core.LoadTodos()[0].Tag + "/" + Core.LoadTodos()[0].Done);
+                        o.Add("delete = " + (Core.DeleteTodo(items[0].Id, 0) ?? "ok"));
+                        o.Add("left = " + Core.LoadTodos().Count);
+                    }
+                    o.Add("clearDone = " + (Core.ClearDoneTodos() ?? "ok"));
+                    o.Add("json = " + System.IO.File.ReadAllText(tmp).Replace("\r", "").Replace("\n", " "));
+                }
+                catch (Exception ex) { o.Add("EX " + ex.Message); }
+                finally { Core.TODOS_PATH = realPath; }
+                System.IO.File.WriteAllLines(args[1], o, new System.Text.UTF8Encoding(false));
+                return;
+            }
+
+            // 单实例：再双击只把已有窗口提到前台，避免两个窗口叠在一起、也避免两套轮询把机器拖慢
+            bool isNew;
+            var mutex = new System.Threading.Mutex(true, @"Global\LX04Center.SingleInstance", out isNew);
+            if (!isNew)
+            {
+                foreach (var p in Process.GetProcessesByName("LX04Center"))
+                {
+                    var h = p.MainWindowHandle;
+                    if (h == IntPtr.Zero) continue;
+                    if (Native.IsIconic(h)) Native.ShowWindow(h, 9);
+                    Native.SetForegroundWindow(h);
+                    break;
+                }
+                return;
+            }
+
+            try { Application.Run(new MainForm()); }
+            finally { GC.KeepAlive(mutex); }
+        }
+    }
+}

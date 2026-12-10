@@ -1,0 +1,25 @@
+{
+    "codex_home": "~/.codex",
+    "antigravity_home": "~/.gemini/antigravity",
+    "adb": "adb",
+    "serial": "<YOUR_LX04_SERIAL>",
+    "preferred_thread": "",
+    "aliases": {},
+    "recovery": {
+        "enabled": true,
+        "mac": "<YOUR_LX04_WIFI_MAC>",
+        "scan": true
+    },
+    "quota": {
+        "enabled": true,
+        "refresh_seconds": 60,
+        "cache_max_age": 45
+    },
+    "transport": "ssh",
+    "ssh": {
+        "executable": "ssh",
+        "config": "./ssh/config",
+        "host": "lx04",
+        "persistent": true
+    }
+}

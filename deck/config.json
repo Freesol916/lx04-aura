@@ -1,0 +1,11 @@
+{
+  "ssh_config_path": "../ssh/config",
+  "ssh_host": "lx04",
+  "package_name": "io.lx04.streamdeck",
+  "receiver_component": "io.lx04.streamdeck/.DeckReceiver",
+  "action": "io.lx04.streamdeck.ACTION_UPDATE",
+  "action_file_device": "/sdcard/Android/data/io.lx04.streamdeck/files/action.json",
+  "stream": "lx04-streamdeck-v1",
+  "source": "lx04-streamdeck-bridge",
+  "interval_sec": 0.5
+}

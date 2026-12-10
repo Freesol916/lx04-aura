@@ -1,0 +1,18 @@
+{
+  "ssh_config_path": "../ssh/config",
+  "ssh_host": "lx04",
+  "transport": "adb",
+  "adb_path": "adb",
+  "adb_serial": "",
+  "package_name": "io.lx04.musicdeck",
+  "receiver_component": "io.lx04.musicdeck/.MusicReceiver",
+  "action": "io.lx04.musicdeck.ACTION_UPDATE",
+  "action_file_device": "/sdcard/Android/data/io.lx04.musicdeck/files/action.json",
+  "stream": "lx04-musicdeck-v1",
+  "source": "lx04-musicdeck-bridge",
+  "interval_sec": 0.7,
+  "action_tick_sec": 0.08,
+  "action_watcher_enabled": false,
+  "prefer_app": "qqmusic",
+  "qqmusic_api_enabled": true
+}

@@ -1,0 +1,222 @@
+{
+  "upstream": "https://github.com/PC2005-cloud/dsh-pet",
+  "commit": "c696095c5786e0eeb25fec0f37a9cdcf30059151",
+  "animations": {
+    "idle": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "待机呼吸休闲",
+      "alpha_verified": true,
+      "source_sha256": "deb965d05a85dacf5ff4a20faa757846f0d11679598c3ec578a5571487660395"
+    },
+    "thinking": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "工作状态-思考冒泡",
+      "alpha_verified": true,
+      "source_sha256": "b4a36cfa28ea5d7089e362a01972c6e880297c6dcd0d39f1994efd889a3c1be5"
+    },
+    "working": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "工作状态-忙碌点按",
+      "alpha_verified": true,
+      "source_sha256": "b5d702e0c04adb7b255ac702001c24da36c8bf95efc891f693f4976986ab2435"
+    },
+    "organizing": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "工作状态-清点归档",
+      "alpha_verified": true,
+      "source_sha256": "8c84f58f3a9e7b912e1cbfd89f77eb3652053fc9b2844295c8440cb636305d3b"
+    },
+    "waiting": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "工作状态-原地踱步张望",
+      "alpha_verified": true,
+      "source_sha256": "a56c17ef901fa531324a46a04def2381f65922d319ec83dadde34d2a4669e411"
+    },
+    "completed": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "工作状态-雀跃庆祝",
+      "alpha_verified": true,
+      "source_sha256": "3ff681051a0bb4f152d7535d64b7f3194c30298bf56d41e521216a278f135d3e"
+    },
+    "error": {
+      "frames": 59,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "工作状态-垂头叹气冒汗",
+      "alpha_verified": true,
+      "source_sha256": "ab00c844e62221905574b4c070e0d7b6fa14fb2afa1064c27a160f10e25f7196"
+    },
+    "sleep": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "原地小憩沉眠",
+      "alpha_verified": true,
+      "source_sha256": "31d4a6b36a29b2a4fe097384173d3bbeb3fa2f40f526b13191791456bf7507a1"
+    },
+    "touch": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "点击回应-元气挥手",
+      "alpha_verified": true,
+      "source_sha256": "48cd729ccdcf746369942ea954d242e9afdd5643e1dac3827fa5e67450eb8776"
+    },
+    "touch_shy": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "点击回应-害羞惊讶",
+      "alpha_verified": true,
+      "source_sha256": "a04968bbc46d1ebea07f81e5dabd93b0b67a9d07f1371e9887b33075134ad00d"
+    },
+    "touch_happy": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "点击回应-开心跃动",
+      "alpha_verified": true,
+      "source_sha256": "86dcb0c3dd7b651de9c107e927d57a5c4224599101706dbdcc782fa48bcd0ad7"
+    },
+    "touch_tickled": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "点击回应-挠痒咯咯笑",
+      "alpha_verified": true,
+      "source_sha256": "f228279219f4084323ca1bfef1604f7c77bb3f505d45a8d1747b5ac3f9f2393b"
+    },
+    "touch_angry": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "点击回应-傲娇生气",
+      "alpha_verified": true,
+      "source_sha256": "6b7176b98408cb649d1d37b6a6222a21aa6b128187e3e0b2d18550d35ab81064"
+    },
+    "stretch": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "超大伸懒腰",
+      "alpha_verified": true,
+      "source_sha256": "0ac66d918cc5efd49be1273c3830de73eae5f9bdcd5fcb968d1b2f9b487705ad"
+    },
+    "yawn": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "哈欠连天",
+      "alpha_verified": true,
+      "source_sha256": "2b23372e1ff2bc2f9078c09740708c960d4ea021f9fc3cca294d9df11e393ec8"
+    },
+    "hum": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "悠闲哼歌",
+      "alpha_verified": true,
+      "source_sha256": "358905afc2c81a9ed478bcf121a8f2f19276766b1d382d0067456bd57d1d7dbb"
+    },
+    "flower": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "凭空生花",
+      "alpha_verified": true,
+      "source_sha256": "d1c336bc54c57a282bec180859c7b7b58912b70b5bca7b2f49495cd30cc7d5d6"
+    },
+    "snack": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "大口吃零食",
+      "alpha_verified": true,
+      "source_sha256": "fdacb534a828b0c669f22a54e8da9bb9b5d731e0132dd5ea946f7badc9229a39"
+    },
+    "magic": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "扑克魔术",
+      "alpha_verified": true,
+      "source_sha256": "1d44a7624fb027e5f615c747014ab040ddc497f6bdbcb67194a23a53a5dba78c"
+    },
+    "cat": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "撸猫",
+      "alpha_verified": true,
+      "source_sha256": "068d84e944dfce17de1c5a2ee2a4bc391e2848dad88a7df4877ebf23cf38bcec"
+    },
+    "dance": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "轻快摇摆舞",
+      "alpha_verified": true,
+      "source_sha256": "c621d00e1b959b991df8fc420e409b569e768fad7f75d1fb489375d101fee630"
+    },
+    "bubbles": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "鲸鱼吐泡泡特效",
+      "alpha_verified": true,
+      "source_sha256": "d64d02059dc1602f7de5aa3135d381351363f021b2bceed47655db322cc71db3"
+    },
+    "code": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "写代码",
+      "alpha_verified": true,
+      "source_sha256": "0441287737cdbb993ce90dfa74c67ea4ea3549d8c8ea98946604668464589ed7"
+    },
+    "ponder": {
+      "frames": 120,
+      "fps": 12,
+      "width": 512,
+      "height": 288,
+      "source": "深度思考碎碎念",
+      "alpha_verified": true,
+      "source_sha256": "db66867cd1f5bf68b0638fe1f966d0fdf95d1573523e60c77aa8913706118e82"
+    }
+  }
+}

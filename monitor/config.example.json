@@ -1,0 +1,13 @@
+{
+  "adb_path": "%USERPROFILE%\\.codex\\toolchains\\android-sdk\\platform-tools\\adb.exe",
+  "device_serial": "<YOUR_LX04_SERIAL>",
+  "ssh_config_path": "../ssh/config",
+  "ssh_host": "lx04",
+  "device_mac": "<YOUR_LX04_WIFI_MAC>",
+  "package_name": "io.lx04.pcmonitor",
+  "receiver_component": "io.lx04.pcmonitor/.MonitorReceiver",
+  "action": "io.lx04.pcmonitor.ACTION_UPDATE",
+  "stream": "lx04-pcmonitor-v1",
+  "source": "lx04-pcmonitor-bridge",
+  "interval_sec": 1.5
+}

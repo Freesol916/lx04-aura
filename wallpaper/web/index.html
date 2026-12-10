@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark"><title>LX04 · 壁纸工作室</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="logo">LX<span>04</span></div><div><h1>壁纸工作室</h1><p>WALLPAPER STUDIO <span>/</span> 小爱触屏音箱</p></div></div>
+  <div class="device"><span class="status-dot" id="device-dot"></span><div><strong id="device-name">正在连接音箱</strong><small id="device-detail">USB · 800 × 480</small></div><span class="screen-icon" aria-hidden="true">▱</span></div>
+</header>
+<main class="studio">
+  <section class="library-panel" aria-label="壁纸库">
+    <div class="panel-heading"><h2>我的壁纸 <span id="source-count">0</span></h2><button class="icon-button" id="scan" title="重新扫描 Wallpaper Engine 壁纸库" aria-label="重新扫描壁纸库">↻</button></div>
+    <div class="tabs"><button class="tab active" id="tab-source">电脑壁纸库</button><button class="tab" id="tab-device">已导入音箱 <span id="installed-count">0</span></button></div>
+    <label class="search"><span aria-hidden="true">⌕</span><input id="search" placeholder="搜索壁纸名称" aria-label="搜索壁纸名称"></label>
+    <div class="filters" id="filters"><button class="filter active" data-type="all">全部</button><button class="filter" data-type="video">视频</button><button class="filter" data-type="scene">场景</button><button class="filter" data-type="local">本地</button></div>
+    <div class="library-grid" id="library-grid" role="list" aria-label="壁纸列表"></div>
+    <div class="library-footer"><button id="add-local" class="secondary full">＋ 添加视频 / 图片</button><p>自动读取 Steam 已下载的壁纸</p></div>
+  </section>
+
+  <section class="workbench" aria-label="裁切预览">
+    <div class="workbench-heading"><div><span class="eyebrow">LIVE PREVIEW</span><h2 id="wallpaper-title">让喜欢的壁纸，来到小屏幕</h2></div><span class="resolution">800 × 480</span></div>
+    <div class="preview-area">
+      <div class="screen-shell"><div id="viewport" class="viewport" aria-label="壁纸裁切取景区，拖动调整位置">
+        <video id="video" muted loop playsinline preload="metadata" hidden></video>
+        <img id="image" alt="壁纸预览" hidden>
+        <div class="guide-lines" id="guide-lines" hidden><i></i><i></i><i></i><i></i></div>
+        <div class="preview-empty" id="preview-empty"><span class="empty-symbol">▧</span><strong>选一张喜欢的壁纸</strong><p>调整取景，一键传到小爱音箱</p></div>
+      </div><div class="speaker-detail"><i></i><i></i><i></i><i></i><i></i><i></i><span>小爱</span><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="preview-caption"><span class="status-dot mint"></span><span id="preview-hint">音箱实际显示比例 · 5:3</span><button id="guides" class="text-button" aria-pressed="false">取景网格</button></div>
+    </div>
+    <div class="preview-toolbar"><button id="preview-play" class="round-button" disabled aria-label="播放或暂停预览">▶</button><input id="timeline" type="range" min="0" max="100" value="0" step="0.05" aria-label="预览进度" disabled><span id="preview-time">00:00 / 00:00</span><span class="muted-tag">静音预览</span></div>
+    <div class="source-info" id="source-info"><span>本地播放</span><span>导入后无需电脑在线</span><span>轻量原生播放器</span></div>
+    <div class="capture-note" id="capture-note" hidden><div><strong>这是一张场景壁纸</strong><p>用电脑上的 Wallpaper Engine 录成短片，再调整裁切。录制时请保持专用窗口可见。录制结果不含实时互动与音频响应，循环接缝取决于原动画。</p></div><div class="capture-actions"><select id="capture-seconds" aria-label="场景录制时长"><option value="6">6 秒</option><option value="12" selected>12 秒</option><option value="24">24 秒</option><option value="60">60 秒</option></select><button id="capture" class="secondary">录制场景</button></div></div>
+    <div class="device-controls"><div><span class="eyebrow">ON YOUR LX04</span><h3>音箱播放控制</h3></div><div class="control-buttons"><button data-command="previous" title="上一张" aria-label="音箱上一张">⏮</button><button data-command="pause">暂停</button><button data-command="resume">播放</button><button data-command="next" title="下一张" aria-label="音箱下一张">⏭</button><button data-command="home" class="home-button">返回小爱 ↗</button></div></div>
+    <div class="playback-settings"><label>轮播方式<select id="playback-mode"><option value="single">单张循环</option><option value="order">顺序轮播</option><option value="random">随机轮播</option></select></label><label>切换间隔<select id="playback-interval"><option value="0">播完切换</option><option value="15">15 秒</option><option value="60" selected>1 分钟</option><option value="300">5 分钟</option><option value="900">15 分钟</option></select></label><label class="check"><input type="checkbox" id="clock">显示时钟</label><label class="check"><input type="checkbox" id="device-muted" checked>音箱静音</label><button class="text-button" id="save-playback">应用设置 →</button></div>
+  </section>
+
+  <aside class="inspector" aria-label="导入设置">
+    <div class="inspector-title"><h2>画面与播放</h2><span>01 / CROP</span></div>
+    <fieldset id="crop-settings" disabled>
+      <label class="field">壁纸名称<input id="title-input" maxlength="100" placeholder="导入后的显示名称"></label>
+      <label class="field">画面适配<select id="fit"><option value="cover">填满屏幕 · 裁切</option><option value="contain">完整显示 · 留黑边</option><option value="stretch">拉伸铺满</option></select></label>
+      <div class="slider-field"><label for="zoom">缩放 <output id="zoom-value">1.00×</output></label><input id="zoom" type="range" min="1" max="4" value="1" step="0.01"></div>
+      <div class="slider-field"><label for="position-x">横向取景 <output id="x-value">50%</output></label><input id="position-x" type="range" min="0" max="100" value="50" step="0.1"></div>
+      <div class="slider-field"><label for="position-y">纵向取景 <output id="y-value">50%</output></label><input id="position-y" type="range" min="0" max="100" value="50" step="0.1"></div>
+      <button class="text-button reset-button" id="reset">↺ 重置取景</button>
+      <p class="field-help">也可以直接在预览画面上拖动。<br>裁切会在电脑上完成。</p>
+      <div class="section-divider"><span>02 / EXPORT</span></div>
+      <label class="field">播放帧率<select id="fps"><option value="15">15 FPS · 更省资源</option><option value="24" selected>24 FPS · 推荐</option><option value="30">30 FPS · 更流畅</option></select></label>
+      <label class="field">文件质量<select id="quality"><option value="balanced">均衡 · 画质优先</option><option value="eco">省空间 · 更小文件</option></select></label>
+      <div class="trim-fields"><label class="field">从第几秒开始<input id="trim-start" type="number" value="0" min="0" step="0.1"></label><label class="field">片段时长 / 秒<input id="trim-duration" type="number" value="0" min="0" max="3600" step="0.1"></label></div>
+      <p class="field-help">时长填 0，保留余下完整视频。</p>
+      <label class="check audio-check"><input id="include-audio" type="checkbox">保留原声 <span>可选</span></label><p class="field-help">默认移除音轨。保留后可关闭音箱静音。</p>
+    </fieldset>
+    <div class="import-area"><div class="output-spec"><span>输出规格</span><strong>800 × 480 <small id="output-fps">/ 24 FPS</small></strong></div><button id="import" class="primary full" disabled>导入音箱并播放 <span>↗</span></button><p>USB 传输 · 断开电脑后仍可播放</p></div>
+  </aside>
+</main>
+<footer class="statusbar"><span><i class="status-dot mint"></i> LOCAL FIRST</span><span>只在本机运行 · 不上传壁纸</span><span id="footer-status">准备就绪</span></footer>
+<div class="job-panel" id="job-panel" role="status" aria-live="polite" hidden><div><strong id="job-title">正在处理</strong><span id="job-percent">0%</span></div><progress id="job-progress" max="100" value="0"></progress><p id="job-message"></p><button id="job-close" class="text-button" hidden>收起</button></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

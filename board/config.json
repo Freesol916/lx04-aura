@@ -1,0 +1,15 @@
+{
+  "city": "杭州",
+  "latitude": 30.2741,
+  "longitude": 120.1551,
+  "weather_refresh_sec": 900,
+  "ssh_config_path": "../ssh/config",
+  "ssh_host": "lx04",
+  "package_name": "io.lx04.deskboard",
+  "receiver_component": "io.lx04.deskboard/.BoardReceiver",
+  "action": "io.lx04.deskboard.ACTION_UPDATE",
+  "action_file_device": "/sdcard/Android/data/io.lx04.deskboard/files/action.json",
+  "stream": "lx04-deskboard-v1",
+  "source": "lx04-deskboard-bridge",
+  "interval_sec": 1.5
+}

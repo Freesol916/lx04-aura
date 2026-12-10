@@ -1,0 +1,9 @@
+Host lx04
+    HostName 127.0.0.1
+    Port 2222
+    User root
+    IdentityFile "~/.ssh/id_ed25519_lx04"
+    IdentitiesOnly yes
+    StrictHostKeyChecking accept-new
+    UserKnownHostsFile "known_hosts"
+    ServerAliveInterval 15

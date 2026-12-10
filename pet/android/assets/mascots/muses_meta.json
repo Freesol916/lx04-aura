@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "characters": {
+    "gpt_muse": {
+      "name": "GPT 白龙娘",
+      "body_w": 455,
+      "body_h": 512,
+      "anchor_x_norm": 0.4768,
+      "neck_y_norm": 0.2734,
+      "source": "https://github.com/saya-ch/model-muses/blob/master/%E5%8E%9F%E7%94%BB/gpt-ref.jpg",
+      "author": "ZipZipPipe（B站 UID 4168597）",
+      "license": "署名 + 非商业再创作（蓝色大肥鱼档案馆收录）"
+    },
+    "claude_muse": {
+      "name": "Claude 橘白礼服娘",
+      "body_w": 415,
+      "body_h": 512,
+      "anchor_x_norm": 0.5358,
+      "neck_y_norm": 0.2734,
+      "source": "https://github.com/saya-ch/model-muses/blob/master/%E5%8E%9F%E7%94%BB/claude-ref.jpg",
+      "author": "ZipZipPipe（B站 UID 4168597）",
+      "license": "署名 + 非商业再创作（蓝色大肥鱼档案馆收录）"
+    },
+    "gemini_muse": {
+      "name": "Gemini 星猫娘",
+      "body_w": 509,
+      "body_h": 512,
+      "anchor_x_norm": 0.5248,
+      "neck_y_norm": 0.2735,
+      "source": "https://github.com/saya-ch/model-muses/blob/master/%E5%8E%9F%E7%94%BB/gemini-ref.jpg",
+      "author": "ZipZipPipe（B站 UID 4168597）",
+      "license": "署名 + 非商业再创作（蓝色大肥鱼档案馆收录）"
+    },
+    "deepseek_muse": {
+      "name": "DeepSeek 鲸鱼女仆",
+      "body_w": 471,
+      "body_h": 512,
+      "anchor_x_norm": 0.4802,
+      "neck_y_norm": 0.2734,
+      "source": "https://github.com/saya-ch/model-muses/blob/master/%E5%8E%9F%E7%94%BB/deepseek-ref.jpg",
+      "author": "角色原型 @上善无形；二创 ZipZipPipe",
+      "license": "CC BY-NC-SA 4.0（蓝色大肥鱼档案馆收录）"
+    }
+  }
+}
