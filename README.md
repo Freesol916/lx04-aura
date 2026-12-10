@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-3b82f6"></a>
+  <a href="https://github.com/Freesol916/lx04-aura/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v2.3-22c55e"></a>
   <img alt="Android" src="https://img.shields.io/badge/Android-8.1%20%C2%B7%20ARMv7-3ddc84">
   <img alt="Device" src="https://img.shields.io/badge/LX04-800%C3%97480-22d3ee">
   <img alt="APK" src="https://img.shields.io/badge/APK-94%20KB-f59e0b">
