@@ -229,6 +229,30 @@ namespace LX04Center
         }
     }
 
+    /// <summary>纯装饰的圆角卡片容器：给需要"卡片感"的控件当底板，内部子控件自己排布。</summary>
+    internal class CardPanel : Control
+    {
+        public CardPanel()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint
+                     | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Pal.Bg;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Pal.Bg);
+            var r = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            using (var path = Gfx.Round(r, Ui.P(12)))
+            {
+                using (var b = new SolidBrush(Pal.Card2)) g.FillPath(b, path);
+                using (var pen = new Pen(Pal.Line)) g.DrawPath(pen, path);
+            }
+        }
+    }
+
     internal class StatCard : Control
     {
         public string Caption = "", Value = "—", Foot = "";
@@ -629,7 +653,11 @@ namespace LX04Center
         private const int BH = 680;
         private const int TOP = 56;
         private const int SIDE = 168;
-        private const int PAD = 20;
+        private const int PAD = 20;      // 内容区左右边距
+        private const int GAP = 16;      // 同一区块内的元素间距
+        private const int SEC = 18;      // 区块之间（含区块标题）的间距
+        private const int ROWH = 40;     // 按钮行统一高度
+        private const int CARDH = 104;   // 状态卡统一高度
 
         private readonly List<Control> pages = new List<Control>();
         private readonly List<NavBtn> navs = new List<NavBtn>();
@@ -891,6 +919,16 @@ namespace LX04Center
             return Math.Max(Ui.P(320), w - Ui.P(PAD) * 2 - Ui.P(6));
         }
 
+        /// <summary>把内容宽度等分成 n 块，除不尽的像素补给最后一块 —— 右边缘正好压住内容区右边线。</summary>
+        private static int[] SplitRow(int total, int n, int gap)
+        {
+            int w = Math.Max(1, (total - gap * (n - 1)) / n);
+            var ws = new int[n];
+            for (int i = 0; i < n - 1; i++) ws[i] = w;
+            ws[n - 1] = Math.Max(1, total - gap * (n - 1) - w * (n - 1));
+            return ws;
+        }
+
         private int Section(Control parent, int x, int y, string text)
         {
             var lb = new Label
@@ -956,22 +994,24 @@ namespace LX04Center
         {
             int pad = Ui.P(PAD), y = Ui.P(16);
             int gap = Ui.P(12);
-            int cardW = (cw - gap * 3) / 4;
+            var cardW = SplitRow(cw, 4, gap);
             string[] caps = { "设备链路", "桥接隧道", "仪表盘服务", "SSH 通道" };
             Color[] cols = { Pal.Accent2, Pal.Accent, Pal.Violet, Pal.Ok };
+            int cx = pad;
             for (int i = 0; i < 4; i++)
             {
                 cards[i] = new StatCard
                 {
                     Caption = caps[i],
                     AccentColor = cols[i],
-                    Location = new Point(pad + i * (cardW + gap), y),
-                    Size = new Size(cardW, Ui.P(104)),
+                    Location = new Point(cx, y),
+                    Size = new Size(cardW[i], Ui.P(CARDH)),
                     Value = "—"
                 };
                 pg.Controls.Add(cards[i]);
+                cx += cardW[i] + gap;
             }
-            y += Ui.P(104) + Ui.P(18);
+            y += Ui.P(CARDH) + Ui.P(SEC);
 
             y = Section(pg, pad, y, "快捷操作");
             var b1 = Btn("一键重连", Pal.Accent, Color.White, () => RunOp("一键重连", () => Core.Reconnect()), false, 0);
@@ -987,14 +1027,14 @@ namespace LX04Center
                 return Core.Shutdown();
             }));
             b4.HoverColor = Color.FromArgb(165, 38, 38);
-            y = Row(pg, pad, y, pad + cw, Ui.P(40), b1, b2, b3, b4) + Ui.P(16);
+            y = Row(pg, pad, y, pad + cw, Ui.P(ROWH), b1, b2, b3, b4) + Ui.P(SEC);
 
             info = new InfoBox { Location = new Point(pad, y), Size = new Size(cw, Ui.P(160)) };
             pg.Controls.Add(info);
-            y += Ui.P(160) + Ui.P(14);
+            y += Ui.P(160) + Ui.P(SEC);
 
             y = Section(pg, pad, y, "最近日志");
-            int rest = Math.Max(Ui.P(90), pg.Height - y - Ui.P(18));
+            int rest = Math.Max(Ui.P(90), pg.Height - y - Ui.P(GAP));
             miniLog = new Label
             {
                 ForeColor = Color.FromArgb(150, 158, 176),
@@ -1004,17 +1044,23 @@ namespace LX04Center
                 AutoSize = false
             };
             pg.Controls.Add(miniLog);
-            pg.AutoScrollMinSize = new Size(0, y + rest + Ui.P(10));
+            pg.AutoScrollMinSize = new Size(0, y + rest + Ui.P(GAP));
         }
 
         // ---------------- 连接 ----------------
         private void BuildConnect(Panel pg, int cw)
         {
             int pad = Ui.P(PAD), y = Ui.P(16);
+
+            // 顺序：先看链路诊断，再动按钮，最后才是排查提示
+            info2 = new InfoBox { Location = new Point(pad, y), Size = new Size(cw, Ui.P(160)) };
+            pg.Controls.Add(info2);
+            y += Ui.P(160) + Ui.P(SEC);
+
             y = Section(pg, pad, y, "主操作");
-            y = Row(pg, pad, y, pad + cw, Ui.P(42),
+            y = Row(pg, pad, y, pad + cw, Ui.P(ROWH),
                 Btn("一键重连", Pal.Accent, Color.White, () => RunOp("一键重连", () => Core.Reconnect()), false, 0),
-                Btn("断开桥接", Color.FromArgb(120, 53, 15), Color.White, () => RunOp("断开桥接", () => Core.DisconnectBridge()))) + Ui.P(18);
+                Btn("断开桥接", Color.FromArgb(120, 53, 15), Color.White, () => RunOp("断开桥接", () => Core.DisconnectBridge()))) + Ui.P(SEC);
 
             y = Section(pg, pad, y, "服务维护");
             var more = Btn("更多 ▾", Pal.Btn, Pal.Text, () => { }, true);
@@ -1041,31 +1087,29 @@ namespace LX04Center
             menu.Items.Add("定位项目目录…", null, (s, e) => PickProjectRoot());
             more.Click += (s, e) => menu.Show(more, new Point(0, more.Height + Ui.P(4)));
 
-            y = Row(pg, pad, y, pad + cw, Ui.P(40),
+            y = Row(pg, pad, y, pad + cw, Ui.P(ROWH),
                 Btn("重启 ADB", Pal.Btn, Pal.Text, () => RunOp("重启 ADB", () => Core.RestartAdb())),
                 Btn("重启 DroidDeck", Pal.Btn, Pal.Text, () => RunOp("重启 DroidDeck", () => Core.RestartDeck())),
                 Btn("重启设备端 App", Pal.Btn, Pal.Text, () => RunOp("重启 Deck App", () => Core.RestartDeckApp())),
-                more) + Ui.P(18);
+                more) + Ui.P(SEC);
 
             var tip = Block(pg, pad, y, cw,
                 "连不上按顺序试：一键重连 → 重启设备端 App → 重启 DroidDeck → 重启 ADB。\r\n" +
                 "多半是 reverse 隧道被 adb 重启、USB 重插或设备重启清掉了。",
                 Pal.Muted, 8.5f);
-            y = tip.Bottom + Ui.P(14);
-
-            info2 = new InfoBox { Location = new Point(pad, y), Size = new Size(cw, Ui.P(160)) };
-            pg.Controls.Add(info2);
-            pg.AutoScrollMinSize = new Size(0, y + Ui.P(170));
+            pg.AutoScrollMinSize = new Size(0, tip.Bottom + Ui.P(GAP));
         }
 
         // ---------------- 后台组件 ----------------
         private void BuildModules(Panel pg, int cw)
         {
             int pad = Ui.P(PAD), y = Ui.P(16);
-            int listH = Ui.P(28 + 7 * 28 + 12);
+            // 行数按实际组件数算：以后加/减组件，列表高度自己跟上，不会留空白也不会压到下面的按钮
+            int rows = Math.Max(4, Core.Modules().Count);
+            int listH = Ui.P(28 + rows * 28 + 12);
             list = new ModuleList { Location = new Point(pad, y), Size = new Size(cw, listH) };
             pg.Controls.Add(list);
-            y += listH + Ui.P(16);
+            y += listH + Ui.P(SEC);
 
             var more2 = Btn("更多 ▾", Pal.Btn, Pal.Text, () => { }, true);
             var menu2 = DarkMenu();
@@ -1075,7 +1119,7 @@ namespace LX04Center
             menu2.Items.Add("定位项目目录…", null, (s, e) => PickProjectRoot());
             more2.Click += (s, e) => menu2.Show(more2, new Point(0, more2.Height + Ui.P(4)));
 
-            y = Row(pg, pad, y, pad + cw, Ui.P(40),
+            y = Row(pg, pad, y, pad + cw, Ui.P(ROWH),
                 Btn("启动全部", Pal.Btn, Pal.Text, () => RunOp("启动全部", () => Core.StartAll())),
                 Btn("停止全部", Color.FromArgb(127, 29, 29), Color.White, () => RunOp("停止全部", () => Core.StopAll())),
                 Btn("重启选中", Pal.Btn, Pal.Text, RestartSelected),
@@ -1092,32 +1136,42 @@ namespace LX04Center
                 Font = Ui.F("Microsoft YaHei UI", 8.5f)
             };
             pg.Controls.Add(guard);
-            pg.AutoScrollMinSize = new Size(0, y + guard.Height + Ui.P(12));
+            pg.AutoScrollMinSize = new Size(0, guard.Bottom + Ui.P(GAP));
         }
 
         // ---------------- 日志 ----------------
         private void BuildLog(Panel pg, int cw)
         {
             int pad = Ui.P(PAD);
+            int top = Ui.P(16);
+            int btnH = Ui.P(32);
+            int btnY = pg.Height - Ui.P(GAP) - btnH;   // 按钮底边与内容区底边保持同一间距
+            int cardH = Math.Max(Ui.P(120), btnY - Ui.P(GAP) - top);
+
+            // 和别的页面一样落进圆角卡片里，而不是直接贴在页面底色上
+            var shell = new CardPanel { Location = new Point(pad, top), Size = new Size(cw, cardH) };
+            pg.Controls.Add(shell);
+
+            int inner = Ui.P(12);
             logBox = new TextBox
             {
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
-                Location = new Point(pad, Ui.P(16)),
-                Size = new Size(cw, Math.Max(Ui.P(120), pg.Height - Ui.P(16) - Ui.P(62))),
-                BackColor = Color.FromArgb(13, 15, 20),
+                Location = new Point(inner, inner),
+                Size = new Size(Math.Max(Ui.P(80), cardH > 0 ? shell.Width - inner * 2 : Ui.P(80)), Math.Max(Ui.P(60), shell.Height - inner * 2)),
+                BackColor = Pal.Card2,
                 ForeColor = Color.FromArgb(190, 198, 214),
                 BorderStyle = BorderStyle.None,
                 Font = Ui.F("Consolas", 8.5f)
             };
             if (buffer.Count > 0) logBox.Text = string.Join("\r\n", buffer) + "\r\n";
-            pg.Controls.Add(logBox);
+            shell.Controls.Add(logBox);
             try { Native.SetWindowTheme(logBox.Handle, "DarkMode_Explorer", null); } catch { }
 
             var clr = Btn("清空", Pal.Btn, Pal.Muted, () => { logBox.Clear(); buffer.Clear(); if (miniLog != null) miniLog.Text = ""; }, false, 80);
-            clr.Height = Ui.P(32);
-            clr.Location = new Point(pad, pg.Height - Ui.P(46));
+            clr.Height = btnH;
+            clr.Location = new Point(pad, btnY);
             pg.Controls.Add(clr);
         }
 
@@ -1126,24 +1180,26 @@ namespace LX04Center
         {
             int pad = Ui.P(PAD), y = Ui.P(16);
             int gap = Ui.P(12);
-            int cardW = (cw - gap * 2) / 3;
+            var cardW = SplitRow(cw, 3, gap);
             string[] caps = { "语音桥接", "播报门", "宠物任务桥" };
             Color[] cols = { Pal.Accent, Pal.Accent2, Pal.Violet };
+            int cx = pad;
             for (int i = 0; i < 3; i++)
             {
                 vcards[i] = new StatCard
                 {
                     Caption = caps[i],
                     AccentColor = cols[i],
-                    Location = new Point(pad + i * (cardW + gap), y),
-                    Size = new Size(cardW, Ui.P(104)),
+                    Location = new Point(cx, y),
+                    Size = new Size(cardW[i], Ui.P(CARDH)),
                     Value = "—"
                 };
                 pg.Controls.Add(vcards[i]);
+                cx += cardW[i] + gap;
             }
-            y += Ui.P(104) + Ui.P(16);
+            y += Ui.P(CARDH) + Ui.P(SEC);
 
-            y = Row(pg, pad, y, pad + cw, Ui.P(40),
+            y = Row(pg, pad, y, pad + cw, Ui.P(ROWH),
                 Btn("启动语音", Pal.Accent, Color.White, () => RunOp("启动语音", () => Core.StartVoice())),
                 Btn("停止语音", Color.FromArgb(127, 29, 29), Color.White, () => RunOp("停止语音", () => Core.StopVoice())),
                 Btn("重启语音", Pal.Btn, Pal.Text, () => RunOp("重启语音", () =>
@@ -1152,7 +1208,7 @@ namespace LX04Center
                     l.AddRange(Core.StartVoice());
                     return l;
                 })),
-                Btn("打开语音说明", Pal.Btn, Pal.Text, () => Process.Start("notepad.exe", Paths.InDiy(@"voice\README.md")), true)) + Ui.P(12);
+                Btn("打开语音说明", Pal.Btn, Pal.Text, () => Process.Start("notepad.exe", Paths.InDiy(@"voice\README.md")), true)) + Ui.P(GAP);
 
             notify = new CheckBox
             {
@@ -1178,12 +1234,12 @@ namespace LX04Center
                 "先喊「小爱同学」，等应答后说「大肥鱼，打开计算器」。\r\n" +
                 "「大肥鱼」只是口令前缀，不带它的指令仍交给原厂小爱。",
                 Color.FromArgb(168, 176, 196), 8.5f);
-            y = usage.Bottom + Ui.P(12);
+            y = usage.Bottom + Ui.P(GAP);
 
-            cheat = new CheatPanel { Location = new Point(pad, y), Size = new Size(cw, Math.Max(Ui.P(140), pg.Height - y - Ui.P(24))) };
+            cheat = new CheatPanel { Location = new Point(pad, y), Size = new Size(cw, Math.Max(Ui.P(140), pg.Height - y - Ui.P(GAP))) };
             cheat.Items = VoiceCheats();
             pg.Controls.Add(cheat);
-            pg.AutoScrollMinSize = new Size(0, y + cheat.Height + Ui.P(8));
+            pg.AutoScrollMinSize = new Size(0, cheat.Bottom + Ui.P(GAP));
         }
 
         private static List<CheatPanel.Item> VoiceCheats()
@@ -1232,10 +1288,12 @@ namespace LX04Center
         private void BuildAgenda(Panel pg, int cw)
         {
             int pad = Ui.P(PAD), y = Ui.P(16);
+            int colGap = Ui.P(20);
             int listW = (int)(cw * 0.56);
-            int rightX = pad + listW + Ui.P(22);
-            int rightW = Math.Max(Ui.P(260), cw - listW - Ui.P(22));
-            int listH = Math.Max(Ui.P(260), pg.Height - Ui.P(92));
+            // 两列合计必须正好等于内容宽度：右列宽度不设死下限，窄窗口下按剩余空间收缩，绝不越出右边线
+            int rightW = Math.Max(Ui.P(200), cw - listW - colGap);
+            int rightX = pad + cw - rightW;
+            int listH = Math.Max(Ui.P(240), pg.Height - y - Ui.P(GAP));   // 左边列表上下留白与页面一致
 
             todoList = new TodoList { Location = new Point(pad, y), Size = new Size(listW, listH) };
             todoList.Toggle += it =>
@@ -1257,7 +1315,7 @@ namespace LX04Center
 
             int ry = y;
             var l1 = Block(pg, rightX, ry, rightW, "内容（≤40 字）", Pal.Muted, 8.5f);
-            ry = l1.Bottom + Ui.P(5);
+            ry = l1.Bottom + Ui.P(6);
             todoText = new TextBox
             {
                 Location = new Point(rightX, ry),
@@ -1268,10 +1326,11 @@ namespace LX04Center
                 BorderStyle = BorderStyle.FixedSingle
             };
             pg.Controls.Add(todoText);
-            ry += Ui.P(30) + Ui.P(12);
+            // 单行 TextBox 的高度由字体决定，写死 30 会算错后面的间距 —— 一律按控件真实高度往下排
+            ry += todoText.Height + Ui.P(14);
 
             var l2 = Block(pg, rightX, ry, rightW, "分类（≤8 字，留空即「待办」）", Pal.Muted, 8.5f);
-            ry = l2.Bottom + Ui.P(5);
+            ry = l2.Bottom + Ui.P(6);
             todoTag = new TextBox
             {
                 Location = new Point(rightX, ry),
@@ -1282,21 +1341,21 @@ namespace LX04Center
                 BorderStyle = BorderStyle.FixedSingle
             };
             pg.Controls.Add(todoTag);
-            ry += Ui.P(30) + Ui.P(16);
+            ry += todoTag.Height + Ui.P(SEC);
 
-            ry = Row(pg, rightX, ry, rightX + rightW, Ui.P(38),
+            ry = Row(pg, rightX, ry, rightX + rightW, Ui.P(ROWH),
                 Btn("添加", Pal.Accent, Color.White, AddAgenda),
                 Btn("保存修改", Pal.Btn, Pal.Text, SaveAgenda),
                 Btn("删除", Color.FromArgb(127, 29, 29), Color.White, DeleteAgenda)) + Ui.P(12);
 
-            ry = Row(pg, rightX, ry, rightX + rightW, Ui.P(38),
+            ry = Row(pg, rightX, ry, rightX + rightW, Ui.P(ROWH),
                 Btn("完成 / 取消完成", Pal.Btn, Pal.Text, ToggleAgenda),
                 Btn("清空已完成", Pal.Btn, Pal.Text, ClearDoneAgenda, true)) + Ui.P(14);
 
             agendaHint = Block(pg, rightX, ry, rightW,
                 "点方框即打勾，音箱上勾选也会同步回来；点整行可选中后删除或完成。改完保存，立牌 1~2 秒刷新。",
                 Color.FromArgb(140, 148, 168), 8.5f);
-            pg.AutoScrollMinSize = new Size(0, Math.Max(y + listH + Ui.P(16), ry + agendaHint.Height + Ui.P(16)));
+            pg.AutoScrollMinSize = new Size(0, Math.Max(todoList.Bottom, agendaHint.Bottom) + Ui.P(GAP));
         }
 
         private void AddAgenda()
@@ -1419,6 +1478,38 @@ namespace LX04Center
         }
 
         public void SetPage(int idx) { pendingPage = idx; if (pages.Count > 0) Switch(idx); }
+
+        /// <summary>布局自检：把每页每个控件的坐标、边距和越界情况列出来，改版式后跑一遍就知道有没有错位。</summary>
+        public string LayoutAudit()
+        {
+            var sb = new System.Text.StringBuilder();
+            int left = Ui.P(PAD);
+            sb.AppendLine("scale=" + Ui.S.ToString("0.###") + "  client=" + ClientSize.Width + "x" + ClientSize.Height);
+            for (int i = 0; i < pages.Count; i++)
+            {
+                var pg = (Panel)pages[i];
+                int right = pg.Width - Ui.P(PAD) - Ui.P(6);   // 内容区右边线：与 ContentWidth 同一口径
+                sb.AppendLine("--- page " + i + "  size=" + pg.Width + "x" + pg.Height
+                              + "  contentRight=" + right
+                              + "  scrollMin=" + pg.AutoScrollMinSize.Width + "x" + pg.AutoScrollMinSize.Height);
+                int lastBottom = 0;
+                foreach (Control c in pg.Controls)
+                {
+                    string flag = "";
+                    if (c.Right > right + 1) flag += "  [!] 右溢出 " + (c.Right - right);
+                    if (c.Left < left - 1) flag += "  [!] 左溢出 " + (left - c.Left);
+                    string label = (c.Text ?? "").Replace("\r\n", " / ").Replace("\n", " / ");
+                    if (label.Length > 24) label = label.Substring(0, 24) + "…";
+                    sb.AppendLine("  " + c.GetType().Name.PadRight(12) + " x=" + c.Left.ToString().PadLeft(4)
+                                  + " y=" + c.Top.ToString().PadLeft(4) + " w=" + c.Width.ToString().PadLeft(4)
+                                  + " h=" + c.Height.ToString().PadLeft(4) + " right=" + c.Right.ToString().PadLeft(5)
+                                  + "  " + label + flag);
+                    lastBottom = Math.Max(lastBottom, c.Bottom);
+                }
+                sb.AppendLine("  bottom=" + lastBottom + "  底部留白=" + (pg.Height - lastBottom));
+            }
+            return sb.ToString();
+        }
         
 
         private void RestartSelected()
@@ -1668,6 +1759,22 @@ namespace LX04Center
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+
+            if (args.Length >= 2 && args[0] == "--layout")
+            {
+                var f = new MainForm();
+                var t = new System.Windows.Forms.Timer { Interval = 1500 };
+                t.Tick += (s, e) =>
+                {
+                    t.Stop();
+                    try { System.IO.File.WriteAllText(args[1], f.LayoutAudit(), new System.Text.UTF8Encoding(false)); }
+                    catch { }
+                    f.Close();
+                };
+                f.Shown += (s, e) => t.Start();
+                Application.Run(f);
+                return;
+            }
 
             if (args.Length >= 2 && args[0] == "--shot")
             {
