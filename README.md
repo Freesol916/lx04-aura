@@ -305,7 +305,7 @@ pwsh tools\Test-RepoPaths.ps1
 ├─ wallpaper/                # 壁纸工坊
 ├─ tools/                    # 一条命令发版 / 打包 / 部署自检 / 路径守卫
 ├─ lx04_hb.py                # 桥接心跳模块（六个桥接共用）
-└─ docs/screenshots/         # 效果图
+└─ docs/                     # screenshots/ 效果图 · design/ 方案与架构图
 ```
 
 各模块的说明在各自目录下的 `README.md`。
@@ -374,6 +374,7 @@ pwsh tools\Test-RepoPaths.ps1
 ## 授权与致谢
 
 - 原创代码与脚本：**MIT License**，见 [LICENSE](LICENSE)。
+- 第三方与衍生美术素材的授权另行声明，不适用上面的 MIT 许可，见 [docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md)。
 - Android 端 Dropbear / scrcpy 等二进制来自其官方发布，详见各模块 README 的「工具来源」。
 - 桌面伴侣立绘来自 [saya-ch/model-muses](https://github.com/saya-ch/model-muses)，作者授权**署名 + 非商业**，DeepSeek 鲸鱼女僕为 **CC BY-NC-SA 4.0**；像素精灵衍生自 [AwesomeHou/openpet-ai-girls](https://github.com/AwesomeHou/openpet-ai-girls)；动画兼容脚本上游为 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)（MIT）。完整署名见 [`pet/android/assets/mascots/MUSES_CREDITS.txt`](pet/android/assets/mascots/MUSES_CREDITS.txt)。
 
