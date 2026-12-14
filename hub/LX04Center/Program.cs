@@ -550,6 +550,61 @@ namespace LX04Center
         }
     }
 
+    /// <summary>自检结果卡：标题 + 一句结论（按通过/警告/失败变色）+ 几行关键值，三张并排显示。</summary>
+    internal class CheckCard : Control
+    {
+        public string Title = "";
+        public string State = "未跑";
+        public Color StateColor = Pal.Muted;
+        public List<string> Lines = new List<string>();
+
+        public CheckCard()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            BackColor = Pal.Bg;
+        }
+
+        /// <summary>内容没变就不重绘，自检跑完只刷一次。</summary>
+        public void Set(string state, Color color, params string[] lines)
+        {
+            var next = new List<string>(lines ?? new string[0]);
+            if (State == state && StateColor == color && Lines.SequenceEqual(next)) return;
+            State = state; StateColor = color; Lines = next; Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Pal.Bg);
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            var r = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            using (var path = Gfx.Round(r, Ui.P(12)))
+            {
+                using (var b = new LinearGradientBrush(r, Pal.Card, Pal.Card2, 90f)) g.FillPath(b, path);
+                using (var pen = new Pen(Pal.Line)) g.DrawPath(pen, path);
+            }
+            using (var bb = new SolidBrush(StateColor))
+                g.FillRectangle(bb, new Rectangle(Ui.P(13), Ui.P(12), Ui.P(22), Math.Max(2, Ui.P(3))));
+
+            int w = Math.Max(1, Width - Ui.P(26));
+            using (var fCap = Ui.F("Microsoft YaHei UI", 8.5f))
+            using (var fVal = Ui.F("Microsoft YaHei UI", 12.5f, FontStyle.Bold))
+            using (var fLine = Ui.F("Consolas", 8f))
+            {
+                Gfx.Txt(g, Title, fCap, Pal.Muted, new Rectangle(Ui.P(13), Ui.P(22), w, Ui.P(16)), TextFormatFlags.EndEllipsis);
+                Gfx.Txt(g, State, fVal, StateColor, new Rectangle(Ui.P(12), Ui.P(42), w, Ui.P(26)), TextFormatFlags.EndEllipsis);
+                int y = Ui.P(70);
+                foreach (var l in Lines)
+                {
+                    if (y + Ui.P(14) > Height) break;
+                    Gfx.Txt(g, l, fLine, Color.FromArgb(140, 149, 168), new Rectangle(Ui.P(13), y, w, Ui.P(14)), TextFormatFlags.EndEllipsis);
+                    y += Ui.P(15);
+                }
+            }
+        }
+    }
+
     /// <summary>语音口令速查表：分组的“口令 → 说明”两列表，按宽度比例排版，可滚轮滚动。</summary>
     internal class CheatPanel : Control
     {
@@ -680,6 +735,12 @@ namespace LX04Center
         private Label agendaHint;
         private string editingId;
         private string todoSig;
+
+        // 关于页：自检三张卡 + 更新状态条
+        private CheckCard ccLayout, ccNet, ccPath, ccUpd;
+        private RoundBtn updIgnoreBtn;
+        private Core.UpdateResult lastUpd;
+        private bool selfChecking;
 
         private System.Windows.Forms.Timer timer, guardTimer, refit;
         private bool busy;
@@ -1161,24 +1222,31 @@ namespace LX04Center
                 Color.FromArgb(110, 118, 138), 8.5f);
             y += Ui.P(52) + Ui.P(GAP) + Ui.P(SEC);
 
-            // 运行环境：全部取本机真实值，不写死
-            y = Section(pg, pad, y, "运行环境");
-            var env = new InfoBox { Location = new Point(pad, y), Size = new Size(cw, Ui.P(20 + 10 * 17)) };
-            env.Lines.AddRange(new[]
+            // 自检与更新：三张自检卡 + 一张更新卡，四个动作一条按钮行，结果并排
+            y = Section(pg, pad, y, "自检与更新");
+            updIgnoreBtn = Btn("忽略此版本", Pal.Btn, Pal.Text, ToggleIgnoreUpdate, false);
+            updIgnoreBtn.Visible = false;
+            y = Row(pg, pad, y, pad + cw, Ui.P(ROWH),
+                Btn("跑一轮自检", Pal.Accent, Color.White, RunSelfCheck, true),
+                Btn("检查更新", Pal.Accent, Color.White, RunUpdateCheck, true),
+                Btn("导出诊断包", Pal.Btn, Pal.Text, ExportDiag, true),
+                updIgnoreBtn) + Ui.P(10);
+            var ccW = SplitRow(cw, 4, Ui.P(12));
+            int ccx = pad;
+            string[] ccTitles = { "版式", "链路", "路径", "更新" };
+            string[] ccHints = { "控件有没有越界或重叠", "设备 / reverse / SSH 通道", "项目根与 adb 怎么找到的", "比对 GitHub 最新 Release" };
+            var ccArr = new CheckCard[4];
+            for (int i = 0; i < 4; i++)
             {
-                "版本      " + BuildTag(),
-                "运行时    .NET " + Environment.Version.ToString(2) + " · win-x64 · 单文件 exe（需桌面运行时）",
-                "程序      " + Application.ExecutablePath,
-                "配置      " + Paths.ConfigFile,
-                "项目      " + Paths.DiyRoot,
-                "adb       " + Paths.Adb,
-                "设备      " + Core.SERIAL,
-                "日志      " + LogDir,
-                "仓库      github.com/Freesol916/lx04-aura（MIT）",
-                "命令行    --layout 版式自检 / --netcheck 链路自检 / --shot 截图 / --diag 诊断包"
-            });
-            pg.Controls.Add(env);
-            y += env.Height + Ui.P(SEC);
+                var c = new CheckCard { Title = ccTitles[i], Location = new Point(ccx, y), Size = new Size(ccW[i], Ui.P(104)), State = "未跑" };
+                c.Lines.Add(ccHints[i]);
+                pg.Controls.Add(c);
+                ccArr[i] = c;
+                ccx += ccW[i] + Ui.P(12);
+            }
+            ccLayout = ccArr[0]; ccNet = ccArr[1]; ccPath = ccArr[2]; ccUpd = ccArr[3];
+            y += Ui.P(104) + Ui.P(SEC);
+            RenderUpdate();   // 重建界面（换 DPI / 换屏）后把上次的更新结论放回来
 
             // 链接：三个按钮指向三个不同目标，互不重复
             y = Section(pg, pad, y, "项目链接");
@@ -1186,7 +1254,6 @@ namespace LX04Center
                 Btn("GitHub 主页", Pal.Accent, Color.White, () => OpenUrl(HOME, "GitHub 主页")),
                 Btn("项目仓库", Pal.Btn, Pal.Text, () => OpenUrl(REPO, "项目仓库")),
                 Btn("下载部署包", Pal.Btn, Pal.Text, () => OpenUrl(REL, "Releases 页"), true),
-                Btn("检查更新", Pal.Btn, Pal.Text, () => RunOp("检查更新", () => Core.CheckUpdate()), true),
                 Btn("复制版本信息", Pal.Btn, Pal.Text, () =>
                 {
                     try
@@ -1197,21 +1264,188 @@ namespace LX04Center
                     catch (Exception ex) { Log("✘ 复制失败：" + ex.Message); }
                 }, true)) + Ui.P(SEC);
 
-            y = Section(pg, pad, y, "说明");
-            var tip = Block(pg, pad, y, cw,
-                "控制中心只读本机状态：adb 端口、进程、文件与配置，不联网、不收集任何使用数据。\r\n" +
-                "界面按系统 DPI 自适应，拖到另一块不同缩放的屏会按新比例重建；版式可用 --layout 自检。\r\n" +
-                "想改这个软件：仓库里 hub\\LX04Center 就是源码，dotnet publish 一条命令出单文件 exe。",
-                Pal.Muted, 8.5f);
-            y = tip.Bottom + Ui.P(SEC);
+            // 运行环境：全部取本机真实值，不写死（放最后，给上面的交互让位）
+            y = Section(pg, pad, y, "运行环境");
+            var env = new InfoBox { Location = new Point(pad, y), Size = new Size(cw, Ui.P(20 + 9 * 17)) };
+            env.Lines.AddRange(new[]
+            {
+                "版本      " + BuildTag(),
+                "运行时    .NET " + Environment.Version.ToString(2) + " · win-x64 · 单文件 exe（需桌面运行时）",
+                "程序      " + Application.ExecutablePath,
+                "配置      " + Paths.ConfigFile,
+                "项目      " + Paths.DiyRoot,
+                "adb       " + Paths.Adb,
+                "设备      " + Core.SERIAL,
+                "日志      " + LogDir,
+                "命令行    --layout / --netcheck / --shot / --diag / --update"
+            });
+            pg.Controls.Add(env);
+            y += env.Height + Ui.P(SEC);
 
-            y = Section(pg, pad, y, "致谢与反馈");
-            var thanks = Block(pg, pad, y, cw,
-                "DroidDeck（设备端仪表盘）· Android adb · .NET WinForms —— 站在这些轮子上才跑得起来。\r\n" +
-                "许可是 MIT：随便改、随便发，留个版权声明就行。\r\n" +
-                "有 bug 或想法：仓库里提 Issue，顺手点一下「复制版本信息」贴进去，定位能快一半。",
+            // 说明与致谢压成一行：关于页要一屏放得下，细节留给 README
+            y += Ui.P(2);
+            var foot = Block(pg, pad, y, cw,
+                "只读本机状态、不收集数据（仅「检查更新」访问 GitHub）；反馈走仓库 Issue，附「复制版本信息」定位更快。致谢 DroidDeck · adb · .NET WinForms，MIT 许可。",
                 Color.FromArgb(140, 148, 168), 8.5f);
-            pg.AutoScrollMinSize = new Size(0, thanks.Bottom + Ui.P(GAP));
+            pg.AutoScrollMinSize = new Size(0, foot.Bottom + Ui.P(GAP));
+        }
+
+        /// <summary>检查更新：结果写进关于页的「更新」框，有新版才出现「忽略此版本」。</summary>
+        private void RunUpdateCheck()
+        {
+            if (busy) { Log("上一个操作还没结束"); return; }
+            busy = true;
+            ccUpd?.Set("检查中…", Pal.Muted, "正在查 GitHub");
+            Log("== 检查更新 ==");
+            Task.Run(() =>
+            {
+                Core.UpdateResult r;
+                try { r = Core.FetchUpdate(); }
+                catch (Exception ex) { r = new Core.UpdateResult { Current = Core.AppVersion, Error = ex.Message }; }
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        lastUpd = r;
+                        foreach (var l in Core.CheckUpdateText(r)) Log(l);
+                        RenderUpdate();
+                        busy = false;
+                    }));
+                }
+                catch { busy = false; }
+            });
+        }
+
+        private void RenderUpdate()
+        {
+            var r = lastUpd;
+            string state; Color color; string l1, l2;
+            if (r == null)
+            {
+                state = "未检查"; color = Pal.Muted;
+                l1 = "点「检查更新」比对下"; l2 = "当前 v" + Core.AppVersion;
+            }
+            else if (!r.Ok)
+            {
+                state = "检查失败"; color = Pal.Err;
+                l1 = Short(r.Error, 22); l2 = "网络或代理问题";
+            }
+            else if (r.HasNew && r.Ignored)
+            {
+                state = "已忽略 " + r.Tag; color = Pal.Muted;
+                l1 = "当前 v" + r.Current; l2 = "点「取消忽略」恢复";
+            }
+            else if (r.HasNew)
+            {
+                state = "有新版本 " + r.Tag; color = Pal.Warn;
+                l1 = "当前 v" + r.Current; l2 = "下载部署包覆盖即可";
+            }
+            else
+            {
+                state = "已是最新"; color = Pal.Ok;
+                l1 = "当前 v" + r.Current; l2 = "远端 " + r.Tag;
+            }
+            ccUpd?.Set(state, color, l1, l2);
+
+            if (updIgnoreBtn != null)
+            {
+                bool show = r != null && r.Ok && r.HasNew;
+                updIgnoreBtn.Visible = show;
+                if (show)
+                {
+                    updIgnoreBtn.Text = r.Ignored ? "取消忽略 " + r.Tag : "忽略此版本 " + r.Tag;
+                    // 文本变了宽度也得跟着变，否则「忽略此版本 v3.5」会被截成省略号
+                    int tw = TextRenderer.MeasureText(updIgnoreBtn.Text, updIgnoreBtn.Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+                    updIgnoreBtn.Width = Math.Max(Ui.P(88), tw + Ui.P(34));
+                }
+            }
+        }
+
+        /// <summary>忽略 / 取消忽略：写进 config.json，重启也记得。</summary>
+        private void ToggleIgnoreUpdate()
+        {
+            if (lastUpd == null || !lastUpd.Ok || !lastUpd.HasNew) { Log("先点「检查更新」"); return; }
+            lastUpd.Ignored = !lastUpd.Ignored;
+            Core.IgnoreVersion(lastUpd.Ignored ? lastUpd.Tag : "");
+            Log(lastUpd.Ignored
+                ? "· 已忽略 " + lastUpd.Tag + "，之后不再提示（随时点「取消忽略」恢复）"
+                : "· 已恢复 " + lastUpd.Tag + " 的更新提示");
+            RenderUpdate();
+        }
+
+        /// <summary>版式 / 链路 / 路径三件事一次跑完，结果并排写进三张卡。</summary>
+        private void RunSelfCheck()
+        {
+            if (selfChecking) { Log("自检还在跑，等它回来"); return; }
+            selfChecking = true;
+            Log("== 自检：版式 / 链路 / 路径 ==");
+            ccLayout?.Set("跑…", Pal.Muted, "正在量控件…");
+            ccNet?.Set("跑…", Pal.Muted, "正在探链路…");
+            ccPath?.Set("跑…", Pal.Muted, "正在解析路径…");
+
+            Task.Run(() =>
+            {
+                string audit = "";
+                List<string> net = null, pth = null;
+                try { audit = (string)Invoke(new Func<string>(() => LayoutAudit())); } catch (Exception ex) { audit = "EX " + ex.Message; }
+                try { net = Core.NetCheckReport(); } catch (Exception ex) { net = new List<string> { "EX " + ex.Message }; }
+                try { pth = Core.PathsReport(); } catch (Exception ex) { pth = new List<string> { "EX " + ex.Message }; }
+
+                // 版式：只数越界标记与页数，别把整份报告塞进卡片
+                int bad = 0, pageCount = 0; string scale = "?";
+                foreach (var line in audit.Split('\n'))
+                {
+                    if (line.IndexOf("[!]", StringComparison.Ordinal) >= 0) bad++;
+                    if (line.TrimStart().StartsWith("--- page")) pageCount++;
+                    if (line.StartsWith("scale=")) scale = line.Substring(6).Split(' ')[0];
+                }
+                string Val(List<string> l, string key, string dflt = "—")
+                {
+                    foreach (var x in l ?? new List<string>())
+                        if (x.StartsWith(key)) return x.Substring(key.Length).Trim().TrimStart('=').Trim();
+                    return dflt;
+                }
+                bool True(string v) => string.Equals(v, "True", StringComparison.OrdinalIgnoreCase);
+
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        ccLayout?.Set(bad == 0 ? "正常" : "越界 " + bad + " 处", bad == 0 ? Pal.Ok : Pal.Err,
+                            pageCount + " 页 · 缩放 " + scale + "×",
+                            bad == 0 ? "越界 0 处 · 无重叠" : "有控件压到边界，看 --layout");
+                        Log(bad == 0
+                            ? "✔ 版式：" + pageCount + " 页、" + scale + "× 缩放，无越界"
+                            : "✘ 版式：越界 " + bad + " 处");
+
+                        bool online = True(Val(net, "deviceOnline"));
+                        bool rev = True(Val(net, "hasReverse18191"));
+                        bool fwd = True(Val(net, "hasSshForward"));
+                        ccNet?.Set(online ? (rev && fwd ? "就绪" : "缺隧道") : "未连接",
+                            online ? (rev && fwd ? Pal.Ok : Pal.Warn) : Pal.Warn,
+                            "设备 " + (online ? Short(Core.SERIAL, 20) : "不在线"),
+                            "reverse " + (rev ? "✔" : "✘") + "  SSH " + (fwd ? "✔" : "✘") + "  连接 " + Val(net, "established"));
+                        Log((online ? "✔ 链路：设备在线" : "✘ 链路：设备不在线") + "，reverse " + (rev ? "在" : "缺") + "，SSH " + (fwd ? "在" : "缺"));
+
+                        bool ready = True(Val(pth, "ready"));
+                        string diy = Val(pth, "diyRoot"), adb = Val(pth, "adb");
+                        ccPath?.Set(ready ? "就绪" : "未就绪", ready ? Pal.Ok : Pal.Err,
+                            Short(diy, 24),
+                            "adb " + Short(System.IO.Path.GetFileName(adb ?? ""), 12) + "  配置 " + (System.IO.File.Exists(Paths.ConfigFile) ? "✔" : "✘"));
+                        Log((ready ? "✔ 路径：项目根 " : "✘ 路径：未就绪 ") + diy);
+
+                        selfChecking = false;
+                    }));
+                }
+                catch { selfChecking = false; }
+            });
+        }
+
+        /// <summary>路径显示用：太长就保留结尾，前面加省略号。</summary>
+        private static string Short(string s, int max)
+        {
+            if (string.IsNullOrEmpty(s)) return "—";
+            return s.Length <= max ? s : "…" + s.Substring(s.Length - (max - 1));
         }
 
         /// <summary>版本号只有一个来源：仓库根 VERSION → 编译时注入程序集 → 这里读；后面跟 exe 落盘时间。</summary>
@@ -1305,7 +1539,7 @@ namespace LX04Center
 
             var clr = Btn("清空", Pal.Btn, Pal.Muted, () => { logBox.Clear(); buffer.Clear(); if (miniLog != null) miniLog.Text = ""; }, false, 80);
             clr.Height = btnH;
-            var diag = Btn("导出诊断包", Pal.Btn, Pal.Text, () => RunOp("导出诊断包", () => Core.Diagnose()), true, 104);
+            var diag = Btn("导出诊断包", Pal.Btn, Pal.Text, ExportDiag, true, 104);
             var openLog = Btn("打开日志目录", Pal.Btn, Pal.Text, () =>
             {
                 try
@@ -1634,6 +1868,17 @@ namespace LX04Center
 
         public void SetPage(int idx) { pendingPage = idx; if (pages.Count > 0) Switch(idx); }
 
+        /// <summary>给 --shot 用：截图前可以先跑动作（逗号分隔，如 selfcheck,update），文档图才看得到结果。</summary>
+        public void ShotTrigger(string what)
+        {
+            foreach (var w in (what ?? "").Split(','))
+            {
+                string t = w.Trim();
+                if (string.Equals(t, "selfcheck", StringComparison.OrdinalIgnoreCase)) RunSelfCheck();
+                else if (string.Equals(t, "update", StringComparison.OrdinalIgnoreCase)) RunUpdateCheck();
+            }
+        }
+
         /// <summary>打开项目目录；目录不存在时给出可执行的下一步，而不是弹一个空资源管理器。</summary>
         private void OpenProjectFolder()
         {
@@ -1684,6 +1929,9 @@ namespace LX04Center
             var m = list.Items[list.Selected];
             RunOp("重启 " + m.Name, () => Core.RestartModule(m));
         }
+
+        /// <summary>导出诊断包：运行日志页与关于页共用同一处入口，别写两份。</summary>
+        private void ExportDiag() { RunOp("导出诊断包", () => Core.Diagnose()); }
 
         private void RunOp(string title, Func<List<string>> work)
         {
@@ -1990,7 +2238,12 @@ namespace LX04Center
                     catch { }
                     f.Close();
                 };
-                f.Shown += (s, e) => { f.SetPage(pg); t.Start(); };
+                f.Shown += (s, e) =>
+                {
+                    f.SetPage(pg);
+                    if (args.Length >= 6) f.ShotTrigger(args[5]);
+                    t.Start();
+                };
                 Application.Run(f);
                 return;
             }
@@ -2060,21 +2313,16 @@ namespace LX04Center
             if (args.Length >= 2 && args[0] == "--paths")
             {
                 // 排障用：把解析出来的路径写进文件，确认程序到底在找哪儿
+                System.IO.File.WriteAllLines(args[1], Core.PathsReport(), new System.Text.UTF8Encoding(false));
+                return;
+            }
+
+            if (args.Length >= 2 && args[0] == "--update-selftest")
+            {
+                // 忽略此版本的离线自检：不联网，只验配置读写与文案分支
                 var lines = new List<string>();
-                try
-                {
-                    lines.Add("ready=" + Paths.DiyReady);
-                    lines.Add("diyRoot=" + Paths.DiyRoot);
-                    lines.Add("projectDir=" + Paths.ProjectDir);
-                    lines.Add("adb=" + Paths.Adb);
-                    lines.Add("droidDeck=" + Paths.DroidDeckDir);
-                    lines.Add("supervisor=" + Paths.SupDir);
-                    lines.Add("serial=" + Paths.Serial);
-                    lines.Add("config=" + Paths.ConfigFile);
-                    lines.Add("--- 说明 ---");
-                    lines.AddRange(Paths.Notes);
-                }
-                catch (Exception ex) { lines.Add("EX " + ex); }
+                try { lines.AddRange(Core.UpdateSelftest()); }
+                catch (Exception ex) { lines.Add("EX " + ex.Message); }
                 System.IO.File.WriteAllLines(args[1], lines, new System.Text.UTF8Encoding(false));
                 return;
             }
@@ -2106,18 +2354,7 @@ namespace LX04Center
             if (args.Length >= 2 && args[0] == "--netcheck")
             {
                 // 链路探测自检：确认 socket 直读与命令行口径一致
-                var o = new List<string>();
-                try
-                {
-                    o.Add("deviceOnline  = " + Core.DeviceOnline());
-                    o.Add("reverseList   = " + Core.ReverseList().Replace("\n", " | "));
-                    o.Add("hasReverse18191 = " + Core.HasReverse);
-                    o.Add("hasSshForward = " + Core.HasSshForward);
-                    o.Add("listen18191   = " + Core.PortListening(Core.DD_PORT));
-                    o.Add("established   = " + Core.EstablishedTo(Core.DD_PORT));
-                }
-                catch (Exception ex) { o.Add("EX " + ex.Message); }
-                System.IO.File.WriteAllLines(args[1], o, new System.Text.UTF8Encoding(false));
+                System.IO.File.WriteAllLines(args[1], Core.NetCheckReport(), new System.Text.UTF8Encoding(false));
                 return;
             }
 

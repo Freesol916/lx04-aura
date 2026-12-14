@@ -1,7 +1,7 @@
 # AURA · 小爱触屏音箱 LX04 桌面副屏
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v3.5-2563eb?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v3.6-2563eb?style=flat-square">
   <img alt="android" src="https://img.shields.io/badge/Android-8.1_·_ARMv7-374151?style=flat-square">
   <img alt="device" src="https://img.shields.io/badge/LX04-800×480-0891b2?style=flat-square">
   <img alt="apk" src="https://img.shields.io/badge/APK-94_KB-7c3aed?style=flat-square">
@@ -45,7 +45,11 @@
 - **运行日志**：全量日志成卡片，清空只清屏不删文件；「导出诊断包」把日志、路径、链路探测、环境、配置打成一个 zip；「打开日志目录」直达 `%LOCALAPPDATA%\LX04Center\logs`（按天分文件，单文件超 4 MB 自动换卷）。
 - **语音控制**：三张语音卡＋启停按钮＋口令速查表，勾选式开关（任务播报）。
 - **日程编辑**：左列日程、右列编辑，增删改都走确认，改完立刻同步到音箱立牌。
-- **关于**：运行环境（exe / 配置 / adb / 序列号 / 日志目录 / 命令行）＋ GitHub 主页、项目仓库、下载部署包、检查更新、复制版本信息五个入口。
+- **关于**：一屏四张卡——版式 / 链路 / 路径自检结果 + 更新状态，配上「跑一轮自检」「检查更新」「导出诊断包」和 GitHub 主页、项目仓库、下载部署包、复制版本信息。
+
+自检就是把 `--layout`、`--netcheck`、`--paths` 三件事一次跑完，结果并排落在卡片里：版式看有没有控件压边（正常 / 越界 N 处），链路看设备在不在、reverse 18191 与 SSH 通道齐不齐，路径看项目根和 adb 各自是怎么找到的。不用开终端，也不用去翻日志。
+
+「检查更新」的结论同样在卡片里（已是最新 / 有新版本 vX.Y / 检查失败）。真有新版本时才出现「忽略此版本 vX.Y」，点过之后写进 `config.json`，重启也不再提示；想恢复点「取消忽略」。
 
 日志从第一次点击起就同时写内存列表和磁盘文件 `hub-yyyyMMdd.log`，崩了、关了窗口，事后还能把文件捞出来看。排查问题不用截图，点一下「导出诊断包」，把 zip 发出来就能定位。
 
@@ -110,7 +114,7 @@
 
 ### 装法 A：下载部署包（推荐）
 
-到 [Releases](https://github.com/Freesol916/lx04-aura/releases/latest) 下 `AURA-LX04-v3.5.zip`，**解压到哪都行**——E 盘、移动硬盘、带空格和中文的目录都试过，然后双击 `AURA-Install.cmd`。
+到 [Releases](https://github.com/Freesol916/lx04-aura/releases/latest) 下 `AURA-LX04-v3.6.zip`，**解压到哪都行**——E 盘、移动硬盘、带空格和中文的目录都试过，然后双击 `AURA-Install.cmd`。
 
 ### 装法 B：clone 源码
 
@@ -215,6 +219,7 @@ pwsh tools\Pack-Release.ps1
 .\hub\LX04Center\LX04Center.exe --layout ui.txt 1.75   # 按 175% 缩放做版式自检，[!] 为越界
 .\hub\LX04Center\LX04Center.exe --shot a.png 3         # 截第 4 页，用于文档
 .\hub\LX04Center\LX04Center.exe --update up.txt        # 检查更新（比对 GitHub 最新 Release）
+.\hub\LX04Center\LX04Center.exe --update-selftest t.txt # 忽略版本功能的离线自检（不联网）
 .\hub\LX04Center\LX04Center.exe --diag diag.txt        # 生成诊断包并打印路径
 ```
 
@@ -299,6 +304,7 @@ pwsh tools\Test-RepoPaths.ps1
 
 ## 版本说明
 
+- **v3.6**：关于页做成「自检与更新」四卡：版式 / 链路 / 路径三项自检一次跑完并排显示，不用开终端；检查更新的结论也落到卡片里，真有新版本时才出现「忽略此版本 vX.Y」，点过写进 `config.json`、重启不再提，可随时取消忽略。
 - **v3.5**：控制中心迁至 **.NET 8**（LTS 长支持版本，单文件 exe 671 KB；安装器预检同步改判 8+）；版本号收敛到 `VERSION` 一处（编译注入程序集、打包命名、README 徽章同源）；控制中心内置「检查更新」；日志落盘到 `%LOCALAPPDATA%\LX04Center\logs` 并可一键导出诊断包；新增 `AURA-Uninstall.cmd`（五步逐项询问，默认不动项目目录与已装 APK）。
 - **v3.4**：控制中心与部署包版本号统一（旧包叫 v2.3，容易和控制中心的 3.x 对不上）。本版包含「关于」页、按钮去重与隧道状态误报修复、DPI 自适应、安装器重写（干跑 / 开关 / 清单校验 / 自定义路径）。
 - 部署包从 v3.4 起带 `manifest.sha256`，旧包没有这个文件时安装器会跳过校验并提示。

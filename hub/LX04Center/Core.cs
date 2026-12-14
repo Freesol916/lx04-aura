@@ -756,10 +756,31 @@ namespace LX04Center
         const string REPO_API = "https://api.github.com/repos/Freesol916/lx04-aura/releases/latest";
         public const string RELEASES_PAGE = "https://github.com/Freesol916/lx04-aura/releases/latest";
 
-        /// <summary>拉 GitHub 最新 Release 比对版本号；网络不通就说清楚，不假装成功。</summary>
-        public static List<string> CheckUpdate()
+        /// <summary>检查更新的结构化结果：界面要拿字段改按钮，命令行只要人话。</summary>
+        public class UpdateResult
         {
-            var log = new List<string> { "当前版本：v" + AppVersion };
+            public string Current = "";
+            public string Tag = "";
+            public string Name = "";
+            public string Url = RELEASES_PAGE;
+            public bool HasNew;
+            public bool Ignored;     // 这个版本被用户点过「忽略」
+            public string Error;
+            public bool Ok => Error == null;
+        }
+
+        /// <summary>被忽略的版本号（存在 config.json 的 ignoredUpdate 里，重启也记得）。</summary>
+        public static string IgnoredVersion => (Paths.CfgGet("ignoredUpdate") ?? "").Trim();
+
+        public static void IgnoreVersion(string tag)
+        {
+            Paths.CfgSet("ignoredUpdate", (tag ?? "").Trim().TrimStart('v', 'V'));
+        }
+
+        /// <summary>拉 GitHub 最新 Release 比对版本号；网络不通就说清楚，不假装成功。</summary>
+        public static UpdateResult FetchUpdate()
+        {
+            var r = new UpdateResult { Current = AppVersion };
             try
             {
                 using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(8) })
@@ -768,27 +789,47 @@ namespace LX04Center
                     http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
                     var text = http.GetStringAsync(REPO_API).GetAwaiter().GetResult();
                     var node = System.Text.Json.Nodes.JsonNode.Parse(text) as System.Text.Json.Nodes.JsonObject;
-                    var tag = node?["tag_name"]?.GetValue<string>() ?? "";
-                    var url = node?["html_url"]?.GetValue<string>() ?? RELEASES_PAGE;
-                    var name = node?["name"]?.GetValue<string>() ?? tag;
-                    if (string.IsNullOrWhiteSpace(tag)) { log.Add("✘ 返回里没有 tag_name，先手动去 Releases 看"); return log; }
-
-                    log.Add("远端最新：" + name.Trim() + "（" + tag + "）");
-                    if (CompareVersion(tag, AppVersion) > 0)
-                    {
-                        log.Add("✔ 有新版本可用 → 点「下载部署包」打开 " + url);
-                        log.Add("  升级方式：下载 zip 解压覆盖到项目目录，或直接跑新包里的 AURA-Install.cmd");
-                    }
-                    else
-                    {
-                        log.Add("✔ 已是最新，不用折腾");
-                    }
+                    r.Tag = node?["tag_name"]?.GetValue<string>() ?? "";
+                    r.Url = node?["html_url"]?.GetValue<string>() ?? RELEASES_PAGE;
+                    r.Name = (node?["name"]?.GetValue<string>() ?? r.Tag).Trim();
+                    if (string.IsNullOrWhiteSpace(r.Tag)) { r.Error = "返回里没有 tag_name"; return r; }
+                    r.HasNew = CompareVersion(r.Tag, AppVersion) > 0;
+                    r.Ignored = r.HasNew && string.Equals(r.Tag.TrimStart('v', 'V'), IgnoredVersion, StringComparison.OrdinalIgnoreCase);
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) { r.Error = ex.Message; }
+            return r;
+        }
+
+        /// <summary>命令行 / 日志用的人话版。</summary>
+        public static List<string> CheckUpdate()
+        {
+            return CheckUpdateText(FetchUpdate());
+        }
+
+        /// <summary>把结构化结果翻成人话；界面与命令行共用，避免两套说法。</summary>
+        public static List<string> CheckUpdateText(UpdateResult r)
+        {
+            var log = new List<string> { "当前版本：v" + r.Current };
+            if (!r.Ok)
             {
-                log.Add("✘ 检查更新失败：" + ex.Message);
+                log.Add("✘ 检查更新失败：" + r.Error);
                 log.Add("  网络或代理问题，也可以直接打开 " + RELEASES_PAGE);
+                return log;
+            }
+            log.Add("远端最新：" + r.Name + "（" + r.Tag + "）");
+            if (r.HasNew && r.Ignored)
+            {
+                log.Add("· 这个版本你选过「忽略」，不再提示；想恢复在关于页点「取消忽略」");
+            }
+            else if (r.HasNew)
+            {
+                log.Add("✔ 有新版本可用 → 点「下载部署包」打开 " + r.Url);
+                log.Add("  升级方式：下载 zip 解压覆盖到项目目录，或直接跑新包里的 AURA-Install.cmd");
+            }
+            else
+            {
+                log.Add("✔ 已是最新，不用折腾");
             }
             return log;
         }
@@ -807,6 +848,84 @@ namespace LX04Center
             var x = Parse(a); var y = Parse(b);
             for (int i = 0; i < 3; i++) if (x[i] != y[i]) return x[i].CompareTo(y[i]);
             return 0;
+        }
+
+        /// <summary>「忽略此版本」的离线自检：不联网，只验配置读写与文案分支（--update-selftest 用）。</summary>
+        public static List<string> UpdateSelftest()
+        {
+            var log = new List<string>();
+            string before = IgnoredVersion;
+            try
+            {
+                IgnoreVersion("v9.9.9");
+                bool wrote = IgnoredVersion == "9.9.9";
+                log.Add((wrote ? "✔" : "✘") + " 写入并读回 ignoredUpdate = " + IgnoredVersion);
+
+                var newer = new UpdateResult { Current = AppVersion, Tag = "v9.9.9", Name = "fake", HasNew = true, Ignored = true };
+                var t1 = CheckUpdateText(newer);
+                bool t1ok = t1.Exists(x => x.Contains("忽略"));
+                log.Add((t1ok ? "✔" : "✘") + " 忽略状态下文案：" + (t1.Count > 2 ? t1[2] : ""));
+
+                newer.Ignored = false;
+                var t2 = CheckUpdateText(newer);
+                bool t2ok = t2.Exists(x => x.Contains("有新版本可用"));
+                log.Add((t2ok ? "✔" : "✘") + " 未忽略文案：" + (t2.Count > 2 ? t2[2] : ""));
+
+                IgnoreVersion("");
+                bool cleared = IgnoredVersion == "";
+                log.Add((cleared ? "✔" : "✘") + " 取消忽略后 ignoredUpdate = 「" + IgnoredVersion + "」");
+                log.Add(wrote && t1ok && t2ok && cleared ? "PASS" : "FAIL");
+            }
+            catch (Exception ex)
+            {
+                log.Add("EX " + ex.Message);
+                log.Add("FAIL");
+            }
+            finally
+            {
+                try { IgnoreVersion(before); } catch { }   // 测试前是什么就还原成什么
+            }
+            return log;
+        }
+
+        // ---------------- 自检（命令行与界面共用同一份口径） ----------------
+
+        /// <summary>路径解析结果：界面自检卡与 --paths 走同一份，避免两边说法不一致。</summary>
+        public static List<string> PathsReport()
+        {
+            var lines = new List<string>();
+            try
+            {
+                lines.Add("ready=" + Paths.DiyReady);
+                lines.Add("diyRoot=" + Paths.DiyRoot);
+                lines.Add("projectDir=" + Paths.ProjectDir);
+                lines.Add("adb=" + Paths.Adb);
+                lines.Add("droidDeck=" + Paths.DroidDeckDir);
+                lines.Add("supervisor=" + Paths.SupDir);
+                lines.Add("serial=" + Paths.Serial);
+                lines.Add("config=" + Paths.ConfigFile);
+                lines.Add("--- 说明 ---");
+                lines.AddRange(Paths.Notes);
+            }
+            catch (Exception ex) { lines.Add("EX " + ex); }
+            return lines;
+        }
+
+        /// <summary>链路探测：socket 直读与命令行口径一致。</summary>
+        public static List<string> NetCheckReport()
+        {
+            var o = new List<string>();
+            try
+            {
+                o.Add("deviceOnline  = " + DeviceOnline());
+                o.Add("reverseList   = " + ReverseList().Replace("\n", " | "));
+                o.Add("hasReverse18191 = " + HasReverse);
+                o.Add("hasSshForward = " + HasSshForward);
+                o.Add("listen18191   = " + PortListening(DD_PORT));
+                o.Add("established   = " + EstablishedTo(DD_PORT));
+            }
+            catch (Exception ex) { o.Add("EX " + ex.Message); }
+            return o;
         }
 
         // ---------------- 诊断包 ----------------
