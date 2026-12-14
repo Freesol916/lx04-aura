@@ -688,6 +688,8 @@ namespace LX04Center
         private int page;
         private int pendingPage = -1;
         private int builtW;
+        /// <summary>自检用：强制缩放（0 表示按系统 DPI 自适应）。</summary>
+        public static float ForceScale = 0f;
 
         public MainForm()
         {
@@ -737,15 +739,16 @@ namespace LX04Center
                 }
             };
             Resize += (s, e) => { if (IsHandleCreated && WindowState == FormWindowState.Normal) refit.Start(); };
+            DpiChanged += OnDpiChanged;
         }
 
-        /// <summary>把窗口强制拉到设计尺寸 × 缩放，并在工作区居中；再据真实像素反推 S。</summary>
+        /// <summary>把窗口拉到设计尺寸 × 缩放，并在当前屏工作区居中；缩放来自系统 DPI，也允许外部强制（自检用）。</summary>
         private void ApplyRealSize()
         {
             float dpi = DeviceDpi / 96f;
             var wa = Screen.FromHandle(Handle).WorkingArea;
             float fit = Math.Min(1f, Math.Min((wa.Width - 48f) / (BW * dpi), (wa.Height - 48f) / (BH * dpi)));
-            float target = Math.Max(0.6f, dpi * fit);
+            float target = ForceScale > 0 ? ForceScale : Math.Max(0.6f, dpi * fit);
             int w = (int)Math.Round(BW * target), h = (int)Math.Round(BH * target);
             int x = wa.Left + Math.Max(0, (wa.Width - w) / 2);
             int y = wa.Top + Math.Max(0, (wa.Height - h) / 2);
@@ -754,6 +757,16 @@ namespace LX04Center
             float s = ClientSize.Width / (float)BW;
             if (s < 0.2f || s > 8f) s = target;
             Ui.S = s;
+        }
+
+        /// <summary>窗口被拖到另一块不同缩放的屏上时，按新屏 DPI 重新定尺并重建界面。</summary>
+        private void OnDpiChanged(object sender, DpiChangedEventArgs e)
+        {
+            ApplyRealSize();
+            Build();
+            Switch(page);
+            RequestRefresh();
+            Log("已适配新屏幕 DPI：" + (DeviceDpi * 100 / 96) + "%");
         }
 
         private void EnsureScale()
@@ -913,10 +926,13 @@ namespace LX04Center
             BuildAgenda(NewPage(5), cw);
         }
 
+        /// <summary>竖向滚动条实际占的宽度（随 DPI 变化，不能写死 6）。</summary>
+        private int ScrollReserve => Math.Max(Ui.P(16), SystemInformation.VerticalScrollBarWidth);
+
         private int ContentWidth()
         {
             int w = ClientSize.Width - Ui.P(SIDE);
-            return Math.Max(Ui.P(320), w - Ui.P(PAD) * 2 - Ui.P(6));
+            return Math.Max(Ui.P(320), w - Ui.P(PAD) * 2 - ScrollReserve);
         }
 
         /// <summary>把内容宽度等分成 n 块，除不尽的像素补给最后一块 —— 右边缘正好压住内容区右边线。</summary>
@@ -1488,7 +1504,7 @@ namespace LX04Center
             for (int i = 0; i < pages.Count; i++)
             {
                 var pg = (Panel)pages[i];
-                int right = pg.Width - Ui.P(PAD) - Ui.P(6);   // 内容区右边线：与 ContentWidth 同一口径
+                int right = pg.Width - Ui.P(PAD) - ScrollReserve;   // 内容区右边线：与 ContentWidth 同一口径
                 sb.AppendLine("--- page " + i + "  size=" + pg.Width + "x" + pg.Height
                               + "  contentRight=" + right
                               + "  scrollMin=" + pg.AutoScrollMinSize.Width + "x" + pg.AutoScrollMinSize.Height);
@@ -1762,6 +1778,7 @@ namespace LX04Center
 
             if (args.Length >= 2 && args[0] == "--layout")
             {
+                if (args.Length >= 3) MainForm.ForceScale = float.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture);
                 var f = new MainForm();
                 var t = new System.Windows.Forms.Timer { Interval = 1500 };
                 t.Tick += (s, e) =>
@@ -1778,6 +1795,7 @@ namespace LX04Center
 
             if (args.Length >= 2 && args[0] == "--shot")
             {
+                if (args.Length >= 5) MainForm.ForceScale = float.Parse(args[4], System.Globalization.CultureInfo.InvariantCulture);
                 var f = new MainForm();
                 int pg = args.Length >= 3 ? int.Parse(args[2]) : 0;
                 int dly = args.Length >= 4 ? int.Parse(args[3]) : 1800;   // 第 4 个参数可指定延迟，便于抓动画中间帧
