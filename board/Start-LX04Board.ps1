@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $py = (Get-Command pythonw.exe -ErrorAction SilentlyContinue).Source; if (-not $py) { $py = (Get-Command python.exe -ErrorAction Stop).Source }
-$proj = 'C:\lx04\diy\board'
+$proj = $PSScriptRoot
 $runtime = Join-Path $proj 'runtime'
 New-Item -ItemType Directory -Force -Path $runtime | Out-Null
 

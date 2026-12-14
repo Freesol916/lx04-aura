@@ -1,7 +1,10 @@
 # 实验、三方参考仓、本地工具二进制与临时截图/输出
 folia/
 references/
-tools/
+# 本地 adb / scrcpy 等二进制不提交，但 tools 下的脚本要跟踪
+tools/scrcpy/
+tools/*.exe
+tools/*.dll
 artifacts/
 output/
 .playwright-cli/
@@ -25,6 +28,10 @@ ssh/config
 ssh/known_hosts
 pet/bridge/config.json
 monitor/config.json
+
+# 控制中心构建产物
+hub/LX04Center/bin/
+hub/LX04Center/obj/
 
 # 体积过大或自动生成缓存目录
 pet/.cache/

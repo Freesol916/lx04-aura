@@ -263,7 +263,7 @@ class RecoveryTests(unittest.TestCase):
             sid = "33333333-3333-3333-3333-333333333333"
             rollout = day / f"rollout-{sid}.jsonl"
             rollout.write_text(
-                json.dumps({"type": "session_meta", "payload": {"cwd": "/home/dev/demo-project"}}) + "\n" +
+                json.dumps({"type": "session_meta", "payload": {"cwd": "/home/dev/demo-project"}}) + "\n" +  # path-ok 测试样例
                 json.dumps(event("task_complete")) + "\n",
                 encoding="utf-8",
             )

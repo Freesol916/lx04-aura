@@ -54,7 +54,11 @@ function Find-Adb {
     if ($env:ANDROID_HOME) { $cands += (Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe') }
     if ($env:ANDROID_SDK_ROOT) { $cands += (Join-Path $env:ANDROID_SDK_ROOT 'platform-tools\adb.exe') }
     $cands += (Join-Path $root 'tools\scrcpy\scrcpy-win64-v5.0.1\adb.exe')
-    $cands += 'C:\lx04\sdk\platform-tools\adb.exe'
+    $cands += (Join-Path $root 'toolchain\android-sdk\platform-tools\adb.exe')
+    $cands += 'C:\Android\adb.exe'
+    foreach ($d in [IO.DriveInfo]::GetDrives()) {
+        try { if ($d.IsReady -and $d.DriveType -eq 'Fixed') { $cands += (Join-Path $d.RootDirectory.FullName 'lx04\sdk\platform-tools\adb.exe') } } catch { }
+    }
     foreach ($c in $cands) { if ($c -and (Test-Path -LiteralPath $c)) { return $c } }
     $cmd = Get-Command adb.exe -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }

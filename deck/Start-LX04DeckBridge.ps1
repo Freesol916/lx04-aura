@@ -1,6 +1,6 @@
 param()
 $ErrorActionPreference = 'Continue'
-$root = 'C:\lx04\diy'
+$root = Split-Path -Parent $PSScriptRoot
 $bridge = Join-Path $root 'deck\bridge.py'
 $config = Join-Path $root 'deck\config.json'
 $runtime = Join-Path $root 'deck\runtime'

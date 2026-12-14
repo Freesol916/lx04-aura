@@ -150,6 +150,31 @@ cd lx04-aura
 .\Test-LX04All.ps1       # 跑全仓单测
 ```
 
+### 换盘、换目录、换机器
+
+控制中心不再假设自己装在哪个盘。启动时按这个顺序找项目根：
+
+1. 环境变量 `LX04_DIY`
+2. `%APPDATA%\LX04Center\config.json` 的 `diyDir`
+3. 从 exe 所在位置逐级向上，找带 `Start-LX04All.ps1` 或 `deploy` 的目录
+4. 各固定盘下的 `X:\lx04\diy`、`X:\diy`
+
+命中后写回 `config.json`，下次直接复用；全都找不到会弹窗让你指一次（也可以点「更多 ▾ → 定位项目目录」）。`adb`、`DroidDeck`、`supervisor` 走同样的逻辑，`LX04_ADB`、`LX04_DROIDDECK` 可临时覆盖。
+
+认错路径时先看它到底在找什么：
+
+```powershell
+.\hub\LX04Center\LX04Center.exe --paths paths.txt
+```
+
+会输出每一项的解析结果和来源。改完路径代码顺手跑一遍守卫：
+
+```powershell
+pwsh tools\Test-RepoPaths.ps1
+```
+
+它扫全仓源码，发现写死的盘符或用户目录就报错退出（确实必要的行加 `# path-ok`），CI 同样会跑。
+
 ---
 
 ## 仓库结构

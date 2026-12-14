@@ -72,10 +72,14 @@ try {
 if ($LASTEXITCODE -ne 0) { throw 'zipalign 失败' }
 
 Write-Host '[5/5] 签名与校验 APK...'
-$keystore = 'C:\lx04\.android\debug.keystore'
-if (-not (Test-Path $keystore)) {
-    $keystore = Join-Path $env:USERPROFILE '.android\debug.keystore'
-}
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$keystoreCands = @(
+    (Join-Path $projectRoot '.android\debug.keystore'),
+    (Join-Path $PSScriptRoot '.android\debug.keystore'),
+    (Join-Path $env:USERPROFILE '.android\debug.keystore')
+)
+$keystore = $keystoreCands | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $keystore) { $keystore = $keystoreCands[0] }
 if (-not (Test-Path $keystore)) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $keystore) | Out-Null
     & keytool -genkeypair -v -keystore $keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=LX04,O=DIY,C=CN'

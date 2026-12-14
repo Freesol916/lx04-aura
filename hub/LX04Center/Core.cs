@@ -22,22 +22,23 @@ namespace LX04Center
 
     internal static class Core
     {
-        public const string ADB = @"C:\Users\Gear Sun\DoubaoWork\chats\2026-12-08\new-chat-1\DroidDeck\tools\scrcpy\adb.exe";
-        public const string SERIAL = "21065/A9SE60805";
+        // 路径全部交给 Paths 在运行期探测，项目目录搬到哪里都能自己认出来
+        public static readonly string ADB = Paths.Adb;
+        public static readonly string SERIAL = Paths.Serial;
         public const int ADB_PORT = 15037;
         public const int DD_PORT = 18191;
         public const int DD_DISC = 18192;
         public const int SSH_PORT = 2222;
-        public const string SSH_KEY = @"C:\Users\Gear Sun\.ssh\id_ed25519_lx04";
-        public const string DD_DIR = @"C:\Users\Gear Sun\DoubaoWork\chats\2026-12-08\new-chat-1\DroidDeck";
-        public const string DD_EXE = DD_DIR + @"\DroidDeck.exe";
-        public const string SUP_DIR = @"C:\lx04\supervisor";
-        public const string DIY_DIR = @"C:\lx04\diy";
-        public const string PAUSE_FILE = SUP_DIR + @"\paused.on";
-        public const string VOICE_DIR = DIY_DIR + @"\voice";
-        public static string VOICE_CONN = VOICE_DIR + @"\runtime\connection.json";
-        public static string VOICE_CFG = VOICE_DIR + @"\config.json";
-        public static string VOICE_START = DIY_DIR + @"\Start-LX04Voice.ps1";
+        public static readonly string SSH_KEY = Paths.SshKey;
+        public static readonly string DD_DIR = Paths.DroidDeckDir;
+        public static readonly string DD_EXE = DD_DIR + @"\DroidDeck.exe";
+        public static readonly string SUP_DIR = Paths.SupDir;
+        public static readonly string DIY_DIR = Paths.DiyRoot;
+        public static readonly string PAUSE_FILE = SUP_DIR + @"\paused.on";
+        public static readonly string VOICE_DIR = DIY_DIR + @"\voice";
+        public static readonly string VOICE_CONN = VOICE_DIR + @"\runtime\connection.json";
+        public static readonly string VOICE_CFG = VOICE_DIR + @"\config.json";
+        public static readonly string VOICE_START = DIY_DIR + @"\Start-LX04Voice.ps1";
         public static string TODOS_PATH = DIY_DIR + @"\board\todos.json";
         public const int TODO_MAX_SHOW = 6;
 
@@ -68,12 +69,21 @@ namespace LX04Center
 
         public static bool DeviceOnline()
         {
+            // 先走 adb server socket（约 1 ms），拿不到再退回命令行
+            var list = FastScan.AdbDevices(ADB_PORT);
+            if (list != null) return list.Contains(SERIAL);
             foreach (var line in Run(ADB, $"-P {ADB_PORT} devices").output.Split('\n'))
                 if (line.Contains(SERIAL) && line.Contains("device") && !line.Contains("offline")) return true;
             return false;
         }
 
-        public static string ReverseList() => Adb("reverse --list").Replace("\r", "").Trim();
+        public static string ReverseList()
+        {
+            bool spoke;
+            var text = FastScan.AdbHost("host:reverse:list-forward:" + SERIAL, ADB_PORT, out spoke);
+            if (spoke) return (text ?? "").Replace("\r", "").Trim();
+            return Adb("reverse --list").Replace("\r", "").Trim();
+        }
         public static bool HasReverse => ReverseList().Contains("tcp:" + DD_PORT);
 
         public static int EstablishedTo(int port)
@@ -102,7 +112,16 @@ namespace LX04Center
         }
 
         /// 音乐副屏 / 天气 / 硬件监控等所有 SSH 桥接都依赖这条 USB 前向隧道：127.0.0.1:2222 -> 设备 2222
-        public static bool HasSshForward => Run(ADB, $"-P {ADB_PORT} -s {SERIAL} forward --list").output.Contains("tcp:" + SSH_PORT);
+        public static bool HasSshForward
+        {
+            get
+            {
+                bool spoke;
+                var text = FastScan.AdbHost("host:list-forward:" + SERIAL, ADB_PORT, out spoke);
+                if (spoke) return (text ?? "").Contains(":" + SSH_PORT);
+                return Run(ADB, $"-P {ADB_PORT} -s {SERIAL} forward --list").output.Contains(":" + SSH_PORT);
+            }
+        }
 
         public static List<string> EnsureSshForward()
         {
@@ -224,33 +243,95 @@ namespace LX04Center
 
         public static List<ModuleItem> Modules()
         {
+            // 一次刷新里会被调用多次（Capture、VoiceStatus、启动/停止），加 400 ms 缓存避免重复扫描
+            return ModuleCache.Get(400, () => ScanModules());
+        }
+
+        static readonly Ttl ModuleCache = new Ttl();
+
+        /// <summary>让下一轮刷新重新扫描（启动、停止、重启之后调用）</summary>
+        public static void InvalidateModules() { ModuleCache.Clear(); }
+
+        static List<ModuleItem> ScanModules()
+        {
             var defs = new List<ModuleItem>
             {
-                new ModuleItem{ Key="deck", Name="快捷控台桥接", Kind="常驻", Pattern=@"deck\bridge.py", Starter=@"C:\lx04\diy\Start-LX04Deck.ps1" },
-                new ModuleItem{ Key="board", Name="天气日程桥接", Kind="常驻", Pattern=@"board\bridge.py", Starter=@"C:\lx04\diy\Start-LX04Board.ps1" },
-                new ModuleItem{ Key="monitor", Name="硬件监控桥接", Kind="常驻", Pattern=@"monitor\bridge.py", Starter=@"C:\lx04\diy\Start-LX04Monitor.ps1" },
-                new ModuleItem{ Key="pet", Name="Codex 宠物桥接", Kind="常驻", Pattern=@"pet\bridge\bridge.py", Starter=@"C:\lx04\diy\Start-LX04CodexPet.ps1" },
+                new ModuleItem{ Key="deck", Name="快捷控台桥接", Kind="常驻", Pattern=@"deck\bridge.py", Starter=Paths.InDiy("Start-LX04Deck.ps1") },
+                new ModuleItem{ Key="board", Name="天气日程桥接", Kind="常驻", Pattern=@"board\bridge.py", Starter=Paths.InDiy("Start-LX04Board.ps1") },
+                new ModuleItem{ Key="monitor", Name="硬件监控桥接", Kind="常驻", Pattern=@"monitor\bridge.py", Starter=Paths.InDiy("Start-LX04Monitor.ps1") },
+                new ModuleItem{ Key="pet", Name="Codex 宠物桥接", Kind="常驻", Pattern=@"pet\bridge\bridge.py", Starter=Paths.InDiy("Start-LX04CodexPet.ps1") },
                 new ModuleItem{ Key="droid", Name="Freesol 仪表盘服务", Kind="服务", Pattern="DroidDeck.exe", Starter="exe" },
-                new ModuleItem{ Key="music", Name="音乐副屏桥接", Kind="按需", Pattern=@"music\bridge.py", Starter=@"C:\lx04\diy\Start-LX04Music.ps1" },
-                new ModuleItem{ Key="voice", Name="语音控制桥接", Kind="按需", Pattern=@"voice\bridge.py", Starter=@"C:\lx04\diy\Start-LX04Voice.ps1" },
+                new ModuleItem{ Key="music", Name="音乐副屏桥接", Kind="按需", Pattern=@"music\bridge.py", Starter=Paths.InDiy("Start-LX04Music.ps1") },
+                new ModuleItem{ Key="voice", Name="语音控制桥接", Kind="按需", Pattern=@"voice\bridge.py", Starter=Paths.InDiy("Start-LX04Voice.ps1") },
             };
 
+            // 只枚举可能相关的进程，命令行直接从 PEB 读，比 WMI 扫全表快两个数量级
+            bool pebWorked = false;
             try
             {
-                using (var searcher = new ManagementObjectSearcher("SELECT ProcessId,CommandLine FROM Win32_Process"))
-                foreach (ManagementObject mo in searcher.Get())
+                var targets = new List<Process>();
+                foreach (var name in new[] { "python", "pythonw", "DroidDeck" })
                 {
-                    string cmd = mo["CommandLine"] as string;
-                    if (string.IsNullOrEmpty(cmd) || cmd.Contains("__agent_infra") || cmd.Contains("LX04Center")) continue;
-                    int pid = Convert.ToInt32(mo["ProcessId"]);
+                    try { targets.AddRange(Process.GetProcessesByName(name)); } catch { }
+                }
+
+                // PEB 读取是纯内存操作，并行开几条线程能再压一半
+                var found = new System.Collections.Concurrent.ConcurrentBag<(string cmd, int pid)>();
+                try
+                {
+                    System.Threading.Tasks.Parallel.ForEach(targets, p =>
+                    {
+                        try
+                        {
+                            var cmd = FastScan.CommandLine(p.Id);
+                            if (cmd != null) found.Add((cmd, p.Id));
+                        }
+                        catch { }
+                    });
+                }
+                catch
+                {
+                    foreach (var p in targets)
+                    {
+                        try { var cmd = FastScan.CommandLine(p.Id); if (cmd != null) found.Add((cmd, p.Id)); } catch { }
+                    }
+                }
+
+                foreach (var item in found)
+                {
+                    pebWorked = true;
+                    if (item.cmd.Contains("LX04Center")) continue;
                     foreach (var d in defs)
                     {
                         if (d.Running) continue;
-                        if (cmd.IndexOf(d.Pattern, StringComparison.OrdinalIgnoreCase) >= 0) { d.Running = true; d.Pid = pid; }
+                        if (item.cmd.IndexOf(d.Pattern, StringComparison.OrdinalIgnoreCase) >= 0) { d.Running = true; d.Pid = item.pid; }
                     }
                 }
+                foreach (var p in targets) { try { p.Dispose(); } catch { } }
             }
             catch { }
+
+            if (!pebWorked)
+            {
+                // 读不到 PEB（例如进程权限受限）才退回 WMI，并只查相关进程名
+                try
+                {
+                    using (var searcher = new ManagementObjectSearcher(
+                        "SELECT ProcessId,CommandLine FROM Win32_Process WHERE Name LIKE 'python%' OR Name = 'DroidDeck.exe'"))
+                    foreach (ManagementObject mo in searcher.Get())
+                    {
+                        string cmd = mo["CommandLine"] as string;
+                        if (string.IsNullOrEmpty(cmd) || cmd.Contains("__agent_infra") || cmd.Contains("LX04Center")) continue;
+                        int pid = Convert.ToInt32(mo["ProcessId"]);
+                        foreach (var d in defs)
+                        {
+                            if (d.Running) continue;
+                            if (cmd.IndexOf(d.Pattern, StringComparison.OrdinalIgnoreCase) >= 0) { d.Running = true; d.Pid = pid; }
+                        }
+                    }
+                }
+                catch { }
+            }
 
             bool paused = System.IO.File.Exists(PAUSE_FILE);
             foreach (var d in defs)
@@ -287,13 +368,38 @@ namespace LX04Center
         {
             if (m.Starter == "exe") Process.Start(new ProcessStartInfo(DD_EXE, "--no-browser") { WorkingDirectory = DD_DIR });
             else Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{m.Starter}\"") { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = DIY_DIR });
+            InvalidateModules(); // 刚拉起，下一轮必须重新扫
         }
 
         public static void KillByPattern(string pattern)
         {
             try
             {
-                using (var searcher = new ManagementObjectSearcher("SELECT ProcessId,CommandLine FROM Win32_Process"))
+                // 和扫描一致：只枚举候选进程，命令行从 PEB 读
+                var targets = new List<Process>();
+                foreach (var name in new[] { "python", "pythonw" })
+                {
+                    try { targets.AddRange(Process.GetProcessesByName(name)); } catch { }
+                }
+                bool matchedAny = false;
+                foreach (var p in targets)
+                {
+                    string cmd;
+                    int pid;
+                    try { cmd = FastScan.CommandLine(p.Id); pid = p.Id; }
+                    catch { continue; }
+                    if (cmd == null) continue;
+                    matchedAny = true;
+                    if (cmd.IndexOf(pattern, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        try { Process.GetProcessById(pid).Kill(); } catch { }
+                    }
+                }
+                foreach (var p in targets) { try { p.Dispose(); } catch { } }
+
+                if (matchedAny) return;
+                using (var searcher = new ManagementObjectSearcher(
+                    "SELECT ProcessId,CommandLine FROM Win32_Process WHERE Name LIKE 'python%'"))
                 foreach (ManagementObject mo in searcher.Get())
                 {
                     string cmd = mo["CommandLine"] as string;
@@ -305,6 +411,7 @@ namespace LX04Center
                 }
             }
             catch { }
+            finally { InvalidateModules(); }
         }
 
         public static List<string> Shutdown()
@@ -395,18 +502,25 @@ namespace LX04Center
         public static Snapshot Capture()
         {
             var s = new Snapshot();
-            s.Dev = DeviceOnline();
-            s.RevText = ReverseList();
-            s.Rev = s.RevText.Contains("tcp:" + DD_PORT);
-            s.Conn = EstablishedTo(DD_PORT);
-            var procs = Process.GetProcessesByName("DroidDeck");
-            s.DdRun = procs.Length > 0;
-            if (s.DdRun) { try { s.DdPid = procs[0].Id; } catch { } }
-            s.DdListen = PortListening(DD_PORT);
-            try { s.Ssh = Run(ADB, $"-P {ADB_PORT} -s {SERIAL} forward --list").output.Contains(":" + SSH_PORT); } catch { }
-            s.Modules = Modules();
+            // 各项互不依赖，并行取；最慢的一项决定整轮耗时
+            var tasks = new[]
+            {
+                Task.Run(() => { s.Dev = DeviceOnline(); }),
+                Task.Run(() => { s.RevText = ReverseList(); s.Rev = s.RevText.Contains("tcp:" + DD_PORT); }),
+                Task.Run(() => { s.Conn = EstablishedTo(DD_PORT); }),
+                Task.Run(() => { s.Ssh = HasSshForward; }),
+                Task.Run(() =>
+                {
+                    var procs = Process.GetProcessesByName("DroidDeck");
+                    s.DdRun = procs.Length > 0;
+                    if (s.DdRun) { try { s.DdPid = procs[0].Id; } catch { } }
+                    s.DdListen = PortListening(DD_PORT);
+                }),
+                Task.Run(() => { s.Modules = Modules(); }),
+                Task.Run(() => { s.Todos = LoadTodos(); })
+            };
+            try { Task.WaitAll(tasks, 3000); } catch { }
             s.Voice = VoiceStatus(s.Modules);
-            s.Todos = LoadTodos();
             return s;
         }
 

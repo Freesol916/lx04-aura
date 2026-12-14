@@ -694,6 +694,19 @@ namespace LX04Center
                 Opacity = 1;
                 RequestRefresh();
                 Log("就绪。左侧切换页面；语音控制页可看口令速查与启停。");
+                bool diyReady = Paths.DiyReady;
+                foreach (var n in Paths.Notes) Log(n);
+                if (diyReady) Log("adb：" + Paths.Adb);
+                else
+                {
+                    Log("✘ 项目目录不可用，桥接脚本会启动失败 —— 用「更多 ▾ → 定位项目目录」重新指定一次即可。");
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (MessageBox.Show("没找到 AURA 项目目录（缺 Start-LX04All.ps1）。\n\n现在手动指定一次？指定后会记住，以后搬到哪个盘都能认。",
+                                "LX04 控制中心", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                            PickProjectRoot();
+                    }));
+                }
             };
             Resize += (s, e) => { if (IsHandleCreated && WindowState == FormWindowState.Normal) refit.Start(); };
         }
@@ -833,8 +846,8 @@ namespace LX04Center
                 side.Controls.Add(n);
             }
 
-            string buildTag = "v3.2";
-            try { buildTag = "v3.2 · " + System.IO.File.GetLastWriteTime(Application.ExecutablePath).ToString("MM-dd HH:mm"); } catch { }
+            string buildTag = "v3.3";
+            try { buildTag = "v3.3 · " + System.IO.File.GetLastWriteTime(Application.ExecutablePath).ToString("MM-dd HH:mm"); } catch { }
             var ver = new Label { Text = buildTag, ForeColor = Color.FromArgb(78, 86, 104), BackColor = Pal.Side, AutoSize = true, Font = Ui.F("Consolas", 7.5f) };
             ver.Location = new Point(Ui.P(14), side.Height - Ui.P(26));
             side.Controls.Add(ver);
@@ -1009,7 +1022,8 @@ namespace LX04Center
             menu.Items.Add("仅补 SSH 隧道（音乐/天气/监控）", null, (s, e) => RunOp("补 SSH 隧道", () => Core.EnsureSshForward()));
             menu.Items.Add("打开音乐副屏", null, (s, e) => RunOp("音乐副屏", () =>
             {
-                var r = Core.Run("powershell", @"-NoProfile -ExecutionPolicy Bypass -File ""C:\lx04\diy\Start-LX04Music.ps1""", 60000, @"C:\lx04\diy");
+                var musicPs1 = Paths.InDiy("Start-LX04Music.ps1");
+                var r = Core.Run("powershell", "-NoProfile -ExecutionPolicy Bypass -File \"" + musicPs1 + "\"", 60000, Paths.DiyRoot);
                 return new List<string> { r.code == 0 ? "✔ 音乐副屏已启动" : "✘ 启动失败：" + r.output.Trim() };
             }));
             menu.Items.Add("修复 USB 链路", null, (s, e) => RunOp("修复 USB 链路", () => Core.RestartAdb()));
@@ -1023,7 +1037,8 @@ namespace LX04Center
             }));
             menu.Items.Add("停止全部后台组件", null, (s, e) => RunOp("停止全部", () => Core.StopAll()));
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("打开项目目录", null, (s, e) => Process.Start("explorer.exe", @"C:\lx04"));
+            menu.Items.Add("打开项目目录", null, (s, e) => Process.Start("explorer.exe", Paths.ProjectDir));
+            menu.Items.Add("定位项目目录…", null, (s, e) => PickProjectRoot());
             more.Click += (s, e) => menu.Show(more, new Point(0, more.Height + Ui.P(4)));
 
             y = Row(pg, pad, y, pad + cw, Ui.P(40),
@@ -1056,7 +1071,8 @@ namespace LX04Center
             var menu2 = DarkMenu();
             menu2.Items.Add("打开音箱控台", null, (s, e) => { Core.OpenDeckOnDevice(); Log("已在音箱上打开快捷控台"); });
             menu2.Items.Add("修复 USB 链路", null, (s, e) => RunOp("修复 USB 链路", () => Core.RestartAdb()));
-            menu2.Items.Add("打开项目目录", null, (s, e) => Process.Start("explorer.exe", @"C:\lx04"));
+            menu2.Items.Add("打开项目目录", null, (s, e) => Process.Start("explorer.exe", Paths.ProjectDir));
+            menu2.Items.Add("定位项目目录…", null, (s, e) => PickProjectRoot());
             more2.Click += (s, e) => menu2.Show(more2, new Point(0, more2.Height + Ui.P(4)));
 
             y = Row(pg, pad, y, pad + cw, Ui.P(40),
@@ -1136,7 +1152,7 @@ namespace LX04Center
                     l.AddRange(Core.StartVoice());
                     return l;
                 })),
-                Btn("打开语音说明", Pal.Btn, Pal.Text, () => Process.Start("notepad.exe", @"C:\lx04\diy\voice\README.md"), true)) + Ui.P(12);
+                Btn("打开语音说明", Pal.Btn, Pal.Text, () => Process.Start("notepad.exe", Paths.InDiy(@"voice\README.md")), true)) + Ui.P(12);
 
             notify = new CheckBox
             {
@@ -1419,6 +1435,22 @@ namespace LX04Center
             });
         }
 
+        /// <summary>让用户手动指定项目根目录；写进 config.json 后重启生效。</summary>
+        private void PickProjectRoot()
+        {
+            using (var dlg = new FolderBrowserDialog())
+            {
+                dlg.Description = "选到项目根目录（里面应有 Start-LX04All.ps1 / deploy）";
+                dlg.ShowNewFolderButton = false;
+                try { if (Directory.Exists(Paths.DiyRoot)) dlg.SelectedPath = Paths.DiyRoot; } catch { }
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                Paths.CfgSet("diyDir", dlg.SelectedPath);
+                Log("已记住项目目录：" + dlg.SelectedPath + "，正在重启控制中心");
+                try { Process.Start(Application.ExecutablePath); } catch { }
+                Application.Exit();
+            }
+        }
+
         private void Log(string msg)
         {
             string line = $"[{DateTime.Now:HH:mm:ss}] {msg}";
@@ -1585,6 +1617,16 @@ namespace LX04Center
         [STAThread]
         static void Main(string[] args)
         {
+            try { MainCore(args); }
+            catch (Exception ex)
+            {
+                try { System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "LX04Center-fatal.log"), ex.ToString()); } catch { }
+                throw;
+            }
+        }
+
+        static void MainCore(string[] args)
+        {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -1671,6 +1713,54 @@ namespace LX04Center
             {
                 var lines = Core.Shutdown();
                 try { System.IO.File.WriteAllLines(System.IO.Path.Combine(AppContext.BaseDirectory, "shutdown.log"), lines); } catch { }
+                return;
+            }
+
+            if (args.Length >= 2 && args[0] == "--paths")
+            {
+                // 排障用：把解析出来的路径写进文件，确认程序到底在找哪儿
+                var lines = new List<string>();
+                try
+                {
+                    lines.Add("ready=" + Paths.DiyReady);
+                    lines.Add("diyRoot=" + Paths.DiyRoot);
+                    lines.Add("projectDir=" + Paths.ProjectDir);
+                    lines.Add("adb=" + Paths.Adb);
+                    lines.Add("droidDeck=" + Paths.DroidDeckDir);
+                    lines.Add("supervisor=" + Paths.SupDir);
+                    lines.Add("serial=" + Paths.Serial);
+                    lines.Add("config=" + Paths.ConfigFile);
+                    lines.Add("--- 说明 ---");
+                    lines.AddRange(Paths.Notes);
+                }
+                catch (Exception ex) { lines.Add("EX " + ex); }
+                System.IO.File.WriteAllLines(args[1], lines, new System.Text.UTF8Encoding(false));
+                return;
+            }
+
+            if (args.Length >= 2 && args[0] == "--bench")
+            {
+                // 性能基准：把最吃时间的几条路径各跑几遍，输出毫秒数
+                var sb = new System.Text.StringBuilder();
+                void Bench(string name, int loops, Func<object> fn)
+                {
+                    fn(); // 预热
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    for (int i = 0; i < loops; i++) fn();
+                    sw.Stop();
+                    sb.AppendLine($"{name,-28} 总 {sw.ElapsedMilliseconds,6} ms   单次 {sw.ElapsedMilliseconds / (double)loops,7:0.00} ms");
+                }
+
+                Bench("Modules() 冷扫描", 5, () => { Core.InvalidateModules(); return Core.Modules(); });
+                Bench("Modules() 命中缓存", 5, () => Core.Modules());
+                Bench("EstablishedTo()", 5, () => Core.EstablishedTo(Core.DD_PORT));
+                Bench("PortListening()", 5, () => Core.PortListening(Core.DD_PORT));
+                Bench("DeviceOnline()", 3, () => Core.DeviceOnline());
+                Bench("ReverseList()", 3, () => Core.ReverseList());
+                Bench("VoiceStatus()", 10, () => Core.VoiceStatus());
+                Bench("LoadTodos()", 10, () => Core.LoadTodos());
+                Bench("Capture() 整轮刷新", 3, () => { Core.InvalidateModules(); return Core.Capture(); });
+                System.IO.File.WriteAllText(args[1], sb.ToString(), new System.Text.UTF8Encoding(false));
                 return;
             }
 

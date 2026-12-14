@@ -9,7 +9,15 @@ param(
 $ErrorActionPreference = 'Continue'
 
 $adb = $null
-foreach ($c in @((Join-Path $PSScriptRoot 'tools\adb.exe'), 'C:\lx04\sdk\platform-tools\adb.exe')) {
+$adbCands = @(
+    (Join-Path $PSScriptRoot 'tools\adb.exe'),
+    (Join-Path $PSScriptRoot 'tools\scrcpy\scrcpy-win64-v5.0.1\adb.exe'),
+    (Join-Path $PSScriptRoot 'toolchain\android-sdk\platform-tools\adb.exe'),
+    (Join-Path $PSScriptRoot '..\android-sdk\platform-tools\adb.exe'),
+    'C:\Android\adb.exe',
+    (Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk\platform-tools\adb.exe')
+)
+foreach ($c in $adbCands) {
     if (Test-Path -LiteralPath $c) { $adb = $c; break }
 }
 if (-not $adb) { $cmd = Get-Command adb.exe -ErrorAction SilentlyContinue; if ($cmd) { $adb = $cmd.Source } }
