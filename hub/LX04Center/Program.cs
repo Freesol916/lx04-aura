@@ -876,8 +876,8 @@ namespace LX04Center
             side.Paint += (s, e) => { using (var p = new Pen(Pal.Line)) e.Graphics.DrawLine(p, side.Width - 1, 0, side.Width - 1, side.Height); };
             Controls.Add(side);
 
-            string[] names = { "总览", "连接", "后台组件", "运行日志", "语音控制", "日程编辑" };
-            string[] glyphs = { "◈", "⇄", "▤", "▣", "✦", "▦" };
+            string[] names = { "总览", "连接", "后台组件", "运行日志", "语音控制", "日程编辑", "关于" };
+            string[] glyphs = { "◈", "⇄", "▤", "▣", "✦", "▦", "ⓘ" };
             for (int i = 0; i < names.Length; i++)
             {
                 var n = new NavBtn { Text = names[i], Glyph = glyphs[i], Location = Ui.Pt(8, 14 + i * 42), Size = Ui.Sz(SIDE - 16, 38), Font = Ui.F("Microsoft YaHei UI", 9.5f) };
@@ -924,6 +924,7 @@ namespace LX04Center
             BuildLog(NewPage(3), cw);
             BuildVoice(NewPage(4), cw);
             BuildAgenda(NewPage(5), cw);
+            BuildAbout(NewPage(6), cw);
         }
 
         /// <summary>竖向滚动条实际占的宽度（随 DPI 变化，不能写死 6）。</summary>
@@ -1119,6 +1120,116 @@ namespace LX04Center
                 "想一次做完四步，回总览点「一键重连」；隧道丢失多半是 adb 重启 / USB 重插 / 设备重启清掉的。",
                 Pal.Muted, 8.5f);
             pg.AutoScrollMinSize = new Size(0, tip.Bottom + Ui.P(GAP));
+        }
+
+        // ---------------- 关于 ----------------
+        private void BuildAbout(Panel pg, int cw)
+        {
+            int pad = Ui.P(PAD), y = Ui.P(16);
+            const string HOME = "https://github.com/Freesol916";
+            const string REPO = "https://github.com/Freesol916/lx04-aura";
+            const string REL = "https://github.com/Freesol916/lx04-aura/releases";
+
+            // 头部：图标 + 名称 + 一句话定位
+            var logo = new Panel { Location = new Point(pad, y), Size = Ui.Sz(52, 52), BackColor = Pal.Accent };
+            logo.Paint += (s, e) =>
+            {
+                var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var b = new LinearGradientBrush(logo.ClientRectangle, Pal.Accent, Pal.Accent2, 45f))
+                using (var path = Gfx.Round(new Rectangle(0, 0, logo.Width - 1, logo.Height - 1), Ui.P(12)))
+                    g.FillPath(b, path);
+                using (var f = Ui.F("Segoe UI", 20f, FontStyle.Bold))
+                    TextRenderer.DrawText(g, "L", f, logo.ClientRectangle, Color.White,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            };
+            pg.Controls.Add(logo);
+
+            int tx = pad + logo.Width + Ui.P(16);
+            pg.Controls.Add(new Label
+            {
+                Text = "LX04 控制中心",
+                ForeColor = Pal.Text,
+                BackColor = Pal.Bg,
+                AutoSize = true,
+                Location = new Point(tx, y),
+                Font = Ui.F("Microsoft YaHei UI", 15f, FontStyle.Bold)
+            });
+            int tagW = Math.Max(Ui.P(200), cw - (tx - pad));
+            Block(pg, tx, y + Ui.P(30), tagW,
+                "把小爱触屏音箱（LX04）当电脑的副屏用：桥接、守护、SSH、语音、日程，一个窗口管完。",
+                Color.FromArgb(150, 158, 178), 9f);
+            Block(pg, tx, y + Ui.P(54), tagW, BuildTag() + "  ·  MIT 开源  ·  作者 Freesol916",
+                Color.FromArgb(110, 118, 138), 8.5f);
+            y += Ui.P(52) + Ui.P(GAP) + Ui.P(SEC);
+
+            // 运行环境：全部取本机真实值，不写死
+            y = Section(pg, pad, y, "运行环境");
+            var env = new InfoBox { Location = new Point(pad, y), Size = new Size(cw, Ui.P(20 + 9 * 17)) };
+            env.Lines.AddRange(new[]
+            {
+                "版本      " + BuildTag(),
+                "运行时    .NET 7 · win-x64 · 单文件",
+                "程序      " + Application.ExecutablePath,
+                "配置      " + Paths.ConfigFile,
+                "项目      " + Paths.DiyRoot,
+                "adb       " + Paths.Adb,
+                "设备      " + Core.SERIAL,
+                "仓库      github.com/Freesol916/lx04-aura（MIT）",
+                "命令行    --layout 版式自检 / --netcheck 链路自检 / --shot 截图"
+            });
+            pg.Controls.Add(env);
+            y += env.Height + Ui.P(SEC);
+
+            // 链接：三个按钮指向三个不同目标，互不重复
+            y = Section(pg, pad, y, "项目链接");
+            y = Row(pg, pad, y, pad + cw, Ui.P(ROWH),
+                Btn("GitHub 主页", Pal.Accent, Color.White, () => OpenUrl(HOME, "GitHub 主页")),
+                Btn("项目仓库", Pal.Btn, Pal.Text, () => OpenUrl(REPO, "项目仓库")),
+                Btn("下载部署包", Pal.Btn, Pal.Text, () => OpenUrl(REL, "Releases 页"), true),
+                Btn("复制版本信息", Pal.Btn, Pal.Text, () =>
+                {
+                    try
+                    {
+                        Clipboard.SetText("LX04 控制中心 " + BuildTag() + "  ·  " + REPO);
+                        Log("✔ 版本信息已复制到剪贴板");
+                    }
+                    catch (Exception ex) { Log("✘ 复制失败：" + ex.Message); }
+                }, true)) + Ui.P(SEC);
+
+            y = Section(pg, pad, y, "说明");
+            var tip = Block(pg, pad, y, cw,
+                "控制中心只读本机状态：adb 端口、进程、文件与配置，不联网、不收集任何使用数据。\r\n" +
+                "界面按系统 DPI 自适应，拖到另一块不同缩放的屏会按新比例重建；版式可用 --layout 自检。\r\n" +
+                "想改这个软件：仓库里 hub\\LX04Center 就是源码，dotnet publish 一条命令出单文件 exe。",
+                Pal.Muted, 8.5f);
+            y = tip.Bottom + Ui.P(SEC);
+
+            y = Section(pg, pad, y, "致谢与反馈");
+            var thanks = Block(pg, pad, y, cw,
+                "DroidDeck（设备端仪表盘）· Android adb · .NET 7 WinForms —— 站在这些轮子上才跑得起来。\r\n" +
+                "许可是 MIT：随便改、随便发，留个版权声明就行。\r\n" +
+                "有 bug 或想法：仓库里提 Issue，顺手点一下「复制版本信息」贴进去，定位能快一半。",
+                Color.FromArgb(140, 148, 168), 8.5f);
+            pg.AutoScrollMinSize = new Size(0, thanks.Bottom + Ui.P(GAP));
+        }
+
+        /// <summary>版本号 + 编译时间，来自 exe 落盘时间；side 栏和关于页共用一处口径。</summary>
+        private static string BuildTag()
+        {
+            string ver = "v3.4";
+            try { return ver + "  ·  " + System.IO.File.GetLastWriteTime(Application.ExecutablePath).ToString("yyyy-MM-dd HH:mm") + " 构建"; }
+            catch { return ver; }
+        }
+
+        /// <summary>用默认浏览器打开链接；失败写日志而不是静默无反应。</summary>
+        private void OpenUrl(string url, string what)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                Log("已打开" + what + "：" + url);
+            }
+            catch (Exception ex) { Log("✘ 打开" + what + "失败：" + ex.Message + "（手动访问 " + url + "）"); }
         }
 
         // ---------------- 后台组件 ----------------
