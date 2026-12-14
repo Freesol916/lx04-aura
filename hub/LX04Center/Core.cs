@@ -342,6 +342,76 @@ namespace LX04Center
         /// <summary>让下一轮刷新重新扫描（启动、停止、重启之后调用）</summary>
         public static void InvalidateModules() { ModuleCache.Clear(); }
 
+        // ---------------- 开机自启 ----------------
+
+        /// <summary>自启项与安装器/卸载脚本共用同一个约定：启动文件夹里的 AURA 自启.lnk。</summary>
+        public static string AutoLnk
+        {
+            get
+            {
+                return System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.Startup), "AURA 自启.lnk");
+            }
+        }
+
+        /// <summary>自启项要跑的命令：和目标文件同一份，绝不写第二套。</summary>
+        public static string AutoArgs
+        {
+            get { return "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + Paths.InDiy("Start-LX04All.ps1") + "\""; }
+        }
+
+        /// <summary>读自启项状态：on=指向当前目录，off=没注册，stale=指向别的目录（搬家后会静默失败）。</summary>
+        public static string AutostartState(out string detail)
+        {
+            detail = "";
+            string lnk = AutoLnk;
+            try
+            {
+                if (!System.IO.File.Exists(lnk)) { detail = "未注册"; return "off"; }
+                dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                dynamic sc = sh.CreateShortcut(lnk);
+                string args = (string)sc.Arguments ?? "";
+                detail = args;
+                string want = Paths.InDiy("Start-LX04All.ps1");
+                bool ok = args.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!ok)
+                {
+                    // 把旧路径单独拎出来，界面上一句话就能说清问题
+                    var m = System.Text.RegularExpressions.Regex.Match(args, "-File\\s+\"?([^\"]+)");
+                    detail = m.Success ? m.Groups[1].Value.Trim() : args;
+                }
+                return ok ? "on" : "stale";
+            }
+            catch (Exception ex) { detail = "读不出来：" + ex.Message; return "off"; }
+        }
+
+        /// <summary>写/删自启项。返回给用户看的一句话结果。</summary>
+        public static string SetAutostart(bool on)
+        {
+            string lnk = AutoLnk;
+            try
+            {
+                if (!on)
+                {
+                    if (System.IO.File.Exists(lnk)) System.IO.File.Delete(lnk);
+                    return "已关闭开机自启";
+                }
+                var progId = Type.GetTypeFromProgID("WScript.Shell");
+                if (progId == null) return "系统没有 WScript.Shell，无法注册自启";
+                dynamic sh = Activator.CreateInstance(progId);
+                dynamic sc = sh.CreateShortcut(lnk);
+                sc.TargetPath = "powershell.exe";
+                sc.Arguments = AutoArgs;
+                sc.WorkingDirectory = Paths.DiyRoot;
+                sc.Description = "AURA 登录自启：静默拉起全部桥接";
+                sc.IconLocation = System.IO.Path.Combine(Application.ExecutablePath) + ",0";
+                sc.Save();
+                string detail;
+                return AutostartState(out detail) == "on" ? "已开启开机自启" : "写入失败（状态仍不对）";
+            }
+            catch (Exception ex) { return "操作失败：" + ex.Message; }
+        }
+
         static List<ModuleItem> ScanModules()
         {
             var defs = new List<ModuleItem>
@@ -1061,6 +1131,12 @@ namespace LX04Center
 
                 // 3) 链路探测（含 adb 命令行原始输出，便于和界面结果对照）
                 var net = new List<string>();
+                // 自启项：排障时不用再问「你到底开没开自启」
+                string autoDetail;
+                string autoState = AutostartState(out autoDetail);
+                net.Add("autostart=" + autoState + "  " + autoDetail);
+                net.Add("autostart_lnk=" + AutoLnk);
+                net.Add("");
                 net.Add("deviceOnline=" + DeviceOnline());
                 net.Add("reverseList=" + ReverseList().Replace("\n", " | "));
                 net.Add("hasReverse=" + HasReverse);

@@ -728,6 +728,8 @@ namespace LX04Center
         private Label miniLog;
         private CheckBox guard;
         private Label hbHint;
+        private CheckBox cbAuto;
+        private Label autoHint;
         private CheckBox notify;
         private Label pillText;
         private Panel pill;
@@ -1521,7 +1523,57 @@ namespace LX04Center
                 Font = Ui.F("Microsoft YaHei UI", 8.5f)
             };
             pg.Controls.Add(hbHint);
-            pg.AutoScrollMinSize = new Size(0, hbHint.Bottom + Ui.P(GAP));
+
+            // 开机自启：直接读写安装器铺下的那个 .lnk，界面与系统里永远同一份
+            cbAuto = new CheckBox
+            {
+                Text = "开机自启（登录时静默拉起全部桥接）",
+                ForeColor = Pal.Muted,
+                BackColor = Pal.Bg,
+                FlatStyle = FlatStyle.Flat,
+                AutoSize = true,
+                Location = new Point(pad, hbHint.Bottom + Ui.P(10)),
+                Font = Ui.F("Microsoft YaHei UI", 8.5f)
+            };
+            cbAuto.CheckedChanged += (s, e) =>
+            {
+                if (syncing) return;
+                Log(Core.SetAutostart(cbAuto.Checked));
+                RefreshAuto();
+            };
+            pg.Controls.Add(cbAuto);
+
+            autoHint = new Label
+            {
+                Text = "",
+                ForeColor = Pal.Muted,
+                BackColor = Pal.Bg,
+                AutoSize = true,
+                Location = new Point(pad, cbAuto.Bottom + Ui.P(6)),
+                Font = Ui.F("Microsoft YaHei UI", 8.5f)
+            };
+            pg.Controls.Add(autoHint);
+            RefreshAuto();
+            pg.AutoScrollMinSize = new Size(0, autoHint.Bottom + Ui.P(GAP));
+        }
+
+        /// <summary>把自启项的真实状态贴回界面：勾选值 + 一行说明（指向旧目录时直接点名）。</summary>
+        private void RefreshAuto()
+        {
+            if (cbAuto == null) return;
+            string detail;
+            string st = Core.AutostartState(out detail);
+            syncing = true;
+            cbAuto.Checked = st == "on";
+            syncing = false;
+            if (autoHint == null) return;
+            if (st == "on") { autoHint.Text = "已开启：登录后自动拉起桥接，不弹窗口"; autoHint.ForeColor = Pal.Ok; }
+            else if (st == "stale")
+            {
+                autoHint.Text = "指向旧目录 " + detail + "，勾一下即修复为当前项目";
+                autoHint.ForeColor = Pal.Warn;
+            }
+            else { autoHint.Text = "未开启：需要开机后自动起桥接时再勾"; autoHint.ForeColor = Pal.Muted; }
         }
 
         // ---------------- 日志 ----------------
@@ -2374,6 +2426,15 @@ namespace LX04Center
                 try { lines.AddRange(Core.CheckUpdate()); }
                 catch (Exception ex) { lines.Add("EX " + ex.Message); }
                 System.IO.File.WriteAllLines(args[1], lines, new System.Text.UTF8Encoding(false));
+                return;
+            }
+
+            if (args.Length >= 2 && args[0] == "--autostart")
+            {
+                // 脚本化开关自启（界面上的复选框走的是同一个 Core.SetAutostart）
+                string mode = args[1].Trim().ToLowerInvariant();
+                string msg = mode == "status" ? Core.AutostartState(out var d) + " " + d : Core.SetAutostart(mode == "on" || mode == "1" || mode == "true");
+                if (args.Length >= 3) System.IO.File.WriteAllText(args[2], msg, new System.Text.UTF8Encoding(false));
                 return;
             }
 
