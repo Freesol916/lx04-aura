@@ -14,8 +14,21 @@ namespace LX04Center
     /// </summary>
     internal static class Paths
     {
-        public static readonly string ConfigFile = Path.Combine(
+        static readonly string DefaultConfigFile = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LX04Center", "config.json");
+
+        /// <summary>
+        /// 路径配置的位置。默认在 %APPDATA%\LX04Center\config.json；
+        /// 设了环境变量 LX04_CONFIG 就用它 —— 便携安装、部署自检都靠这个隔离，不碰真实配置。
+        /// </summary>
+        public static string ConfigFile
+        {
+            get
+            {
+                var custom = Environment.GetEnvironmentVariable("LX04_CONFIG");
+                return string.IsNullOrWhiteSpace(custom) ? DefaultConfigFile : custom.Trim();
+            }
+        }
 
         public static readonly string UserProfile =
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -121,15 +134,20 @@ namespace LX04Center
             }
         }
 
-        /// <summary>像不像本项目的根：认出启动脚本或 deploy 目录</summary>
+        /// <summary>
+        /// 像不像本项目的根：认出启动脚本或部署入口。
+        /// 注意别认 <c>deploy</c> 子目录本身当根 —— 那里只有 Install-AURA.ps1，
+        /// 真根是它的上一级（带 Start-LX04All.ps1 和 AURA-Install.cmd）。
+        /// </summary>
         static bool IsDiyRoot(string dir)
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return false;
-                return File.Exists(Path.Combine(dir, "Start-LX04All.ps1"))
-                    || File.Exists(Path.Combine(dir, "Install-AURA.ps1"))
-                    || Directory.Exists(Path.Combine(dir, "deploy"));
+                if (File.Exists(Path.Combine(dir, "Start-LX04All.ps1"))) return true;
+                if (File.Exists(Path.Combine(dir, "AURA-Install.cmd"))) return true;
+                return Directory.Exists(Path.Combine(dir, "deploy"))
+                    && File.Exists(Path.Combine(dir, "deploy", "Install-AURA.ps1"));
             }
             catch { return false; }
         }
@@ -325,18 +343,92 @@ namespace LX04Center
 
         // ---------------- 设备序列号 ----------------
 
+        /// <summary>
+        /// 序列号顺序：环境变量 → 配置 → 安装器写的 LX04.Local.ps1 → 现查 adb 第一台在线设备。
+        /// 最后一级是关键：换一台电脑、换一根线时序列号本来就不同，不能再写死。
+        /// </summary>
         public static string Serial
         {
             get
             {
                 if (_serial != null) return _serial;
                 var env = Environment.GetEnvironmentVariable("LX04_SERIAL");
+                if (!string.IsNullOrWhiteSpace(env)) { _serial = env.Trim(); return _serial; }
+
                 var cfg = CfgGet("serial");
-                _serial = !string.IsNullOrWhiteSpace(env) ? env.Trim()
-                        : !string.IsNullOrWhiteSpace(cfg) ? cfg.Trim()
-                        : "21065/A9SE60805";
+                if (!string.IsNullOrWhiteSpace(cfg)) { _serial = cfg.Trim(); return _serial; }
+
+                var local = ReadLocalPSCache();
+                if (!string.IsNullOrWhiteSpace(local))
+                {
+                    _serial = local;
+                    CfgSet("serial", local);
+                    AddNote("设备序列号（来自 LX04.Local.ps1）：" + local);
+                    return _serial;
+                }
+
+                var online = DetectOnlineSerial();
+                if (!string.IsNullOrWhiteSpace(online))
+                {
+                    _serial = online;
+                    CfgSet("serial", online);
+                    AddNote("设备序列号（自动识别的在线设备）：" + online);
+                }
+                else
+                {
+                    _serial = "";
+                    AddNote("没识别到设备序列号：USB 连好音箱后重启控制中心即可自动识别");
+                }
                 return _serial;
             }
+        }
+
+        /// <summary>安装器会把序列号写进项目根的 LX04.Local.ps1，这里直接读一行文本，不执行脚本。</summary>
+        static string ReadLocalPSCache()
+        {
+            try
+            {
+                var f = Path.Combine(DiyRoot, "LX04.Local.ps1");
+                if (!File.Exists(f)) return null;
+                foreach (var line in File.ReadAllLines(f))
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(line, @"LX04Serial\s*=\s*'([^']+)'");
+                    if (m.Success) return m.Groups[1].Value.Trim();
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>问一次 adb 谁在线，取第一台；失败返回 null（不影响界面启动，只是提示离线）。</summary>
+        static string DetectOnlineSerial()
+        {
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = Adb,
+                    Arguments = "-P 15037 devices",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+                using (var p = System.Diagnostics.Process.Start(psi))
+                {
+                    var text = p.StandardOutput.ReadToEnd();
+                    if (!p.WaitForExit(2500)) { try { p.Kill(); } catch { } }
+                    foreach (var raw in text.Split('\n'))
+                    {
+                        var line = raw.Trim();
+                        if (line.Length == 0 || line.StartsWith("List of")) continue;
+                        var parts = line.Split('\t');
+                        if (parts.Length >= 2 && parts[1].Trim() == "device") return parts[0].Trim();
+                    }
+                }
+            }
+            catch { }
+            return null;
         }
 
         // ---------------- SSH 私钥 ----------------

@@ -65,22 +65,33 @@ namespace LX04Center
             catch (Exception ex) { return (-2, ex.Message); }
         }
 
-        public static string Adb(string args) => Run(ADB, $"-P {ADB_PORT} -s {SERIAL} {args}").output;
+        /// <summary>序列号已知才拼 -s；未知时交给 adb 自己挑唯一在线设备，避免换机器后所有命令都指向一台不存在的设备。</summary>
+        public static string SArgs => string.IsNullOrEmpty(SERIAL) ? "" : "-s " + SERIAL;
+
+        public static string Adb(string args) => Run(ADB, $"-P {ADB_PORT} {SArgs} {args}").output;
 
         public static bool DeviceOnline()
         {
             // 先走 adb server socket（约 1 ms），拿不到再退回命令行
             var list = FastScan.AdbDevices(ADB_PORT);
-            if (list != null) return list.Contains(SERIAL);
+            if (list != null)
+            {
+                if (string.IsNullOrEmpty(SERIAL)) return list.Count > 0;
+                return list.Any(x => x != null && x.Contains(SERIAL));
+            }
             foreach (var line in Run(ADB, $"-P {ADB_PORT} devices").output.Split('\n'))
-                if (line.Contains(SERIAL) && line.Contains("device") && !line.Contains("offline")) return true;
+            {
+                if (line.Contains("offline")) continue;
+                if (string.IsNullOrEmpty(SERIAL)) { if (System.Text.RegularExpressions.Regex.IsMatch(line, @"\tdevice\b")) return true; }
+                else if (line.Contains(SERIAL) && line.Contains("device")) return true;
+            }
             return false;
         }
 
         public static string ReverseList()
         {
             // reverse 列表要两步协议（先 transport 再 reverse:list-forward），拿不到再回退命令行
-            var text = FastScan.AdbReverseList(ADB_PORT, SERIAL);
+            var text = string.IsNullOrEmpty(SERIAL) ? null : FastScan.AdbReverseList(ADB_PORT, SERIAL);
             if (text != null) return text.Replace("\r", "").Replace("(reverse) ", "").Trim();
             return Adb("reverse --list").Replace("\r", "").Replace("(reverse) ", "").Trim();
         }
@@ -117,9 +128,9 @@ namespace LX04Center
             get
             {
                 // host:list-forward 是全局表，按序列号过滤；旧写法 host:list-forward:<serial> 会被 adb 判成 unknown service
-                var text = FastScan.AdbForwardList(ADB_PORT, SERIAL);
+                var text = string.IsNullOrEmpty(SERIAL) ? null : FastScan.AdbForwardList(ADB_PORT, SERIAL);
                 if (text != null) return text.Contains(":" + SSH_PORT);
-                return Run(ADB, $"-P {ADB_PORT} -s {SERIAL} forward --list").output.Contains(":" + SSH_PORT);
+                return Run(ADB, $"-P {ADB_PORT} {SArgs} forward --list").output.Contains(":" + SSH_PORT);
             }
         }
 
@@ -233,7 +244,7 @@ namespace LX04Center
         {
             if (!System.IO.File.Exists(SSH_KEY)) return "✘ 找不到私钥 " + SSH_KEY;
             if (!DeviceOnline()) return "✘ 设备不在线，先在总览点「一键重连」";
-            var r = Run(ADB, $"-P {ADB_PORT} -s {SERIAL} forward tcp:{SSH_PORT} tcp:2222", 8000);
+            var r = Run(ADB, $"-P {ADB_PORT} {SArgs} forward tcp:{SSH_PORT} tcp:2222", 8000);
             if (r.code != 0) return "✘ SSH 隧道建立失败：" + r.output.Trim();
             Process.Start(new ProcessStartInfo("cmd.exe",
                 $"/c start \"LX04 SSH\" ssh -i \"{SSH_KEY}\" -p {SSH_PORT} -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL root@127.0.0.1")
@@ -246,7 +257,7 @@ namespace LX04Center
         {
             var log = new List<string>();
             if (!DeviceOnline()) { log.Add("✘ 设备不在线，先在总览点「一键重连」"); return log; }
-            var r = Run(ADB, $"-P {ADB_PORT} -s {SERIAL} shell am start -n io.lx04.streamdeck/.MainActivity --es page dock", 12000);
+            var r = Run(ADB, $"-P {ADB_PORT} {SArgs} shell am start -n io.lx04.streamdeck/.MainActivity --es page dock", 12000);
             bool ok = r.code == 0 && !r.output.Contains("Error") && !r.output.Contains("does not exist");
             log.Add(ok ? "✔ 已在音箱上打开快捷控台" : "✘ 打不开控台：" + r.output.Trim());
             return log;
@@ -438,7 +449,7 @@ namespace LX04Center
             Adb($"forward --remove tcp:{SSH_PORT}");
             System.Threading.Thread.Sleep(500);
             string rev = ReverseList();
-            string fwd = Run(ADB, $"-P {ADB_PORT} -s {SERIAL} forward --list").output.Replace("\r", "").Trim();
+            string fwd = Run(ADB, $"-P {ADB_PORT} {SArgs} forward --list").output.Replace("\r", "").Trim();
             log.Add("② 隧道已清空：reverse " + (rev.Length == 0 ? "无" : rev.Replace("\n", " ; ")) + " / forward " + (fwd.Length == 0 ? "无" : fwd));
 
             Run(ADB, $"-P {ADB_PORT} kill-server", 8000);

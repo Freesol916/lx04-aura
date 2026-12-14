@@ -1,7 +1,7 @@
 # AURA · 小爱触屏音箱 LX04 桌面副屏
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v2.3-2563eb?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v3.4-2563eb?style=flat-square">
   <img alt="android" src="https://img.shields.io/badge/Android-8.1_·_ARMv7-374151?style=flat-square">
   <img alt="device" src="https://img.shields.io/badge/LX04-800×480-0891b2?style=flat-square">
   <img alt="apk" src="https://img.shields.io/badge/APK-94_KB-7c3aed?style=flat-square">
@@ -10,12 +10,44 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/aura-hub.jpg" alt="AURA 控制中心" />
+  <img src="docs/screenshots/hub-overview.jpg" alt="AURA 控制中心" />
 </p>
 
 一台 4 英寸、1 GB 内存的小爱触屏音箱（LX04，已刷 v5 官改包），做成桌面上能用的一块副屏：跟封面变色的黑胶歌词舞台、能看能点的硬件仪表、随手可唤的语音闸门，再配一个在 PC 上统管所有链路的控制中心。
 
 一个安装包，双端一键部署。
+
+---
+
+## 控制中心：七页看完全部状态
+
+1100×680 的暗色仪表盘，切页 180 ms 缓出滑入，版式共用一套网格（左右 20 / 区块 18 / 行内 16 / 按钮行 40 / 状态卡 104），按系统 DPI 自适应，拖到另一块不同缩放的屏会按新比例重建。
+
+<p align="center">
+  <img src="docs/screenshots/hub-overview.jpg" width="49%" alt="总览" />
+  <img src="docs/screenshots/hub-connect.jpg" width="49%" alt="连接" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/hub-modules.jpg" width="49%" alt="后台组件" />
+  <img src="docs/screenshots/hub-log.jpg" width="49%" alt="运行日志" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/hub-voice.jpg" width="49%" alt="语音控制" />
+  <img src="docs/screenshots/hub-agenda.jpg" width="49%" alt="日程编辑" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/hub-about.jpg" width="86%" alt="关于" />
+</p>
+
+- **总览**：四张状态卡（设备链路 / 桥接隧道 / 仪表盘服务 / SSH 通道）＋一键重连、SSH 终端、打开网页、一键收尾；下面直接给出 reverse、forward、连接数、PID 的实测值。
+- **连接**：链路诊断在上、主操作居中（重建隧道 / 断开桥接）、服务维护在下（重启 ADB / DroidDeck / 设备端 App）；连不上时按页面提示的顺序试即可。
+- **后台组件**：七个桥接的脸色一眼看完（运行中 / 已停止 / 按需），启动全部、停止全部、重启选中、打开控台，列表高度按实际组件数算。
+- **运行日志**：全量日志成卡片，清空只清屏不删文件。
+- **语音控制**：三张语音卡＋启停按钮＋口令速查表，勾选式开关（任务播报）。
+- **日程编辑**：左列日程、右列编辑，增删改都走确认，改完立刻同步到音箱立牌。
+- **关于**：运行环境（exe / 配置 / adb / 序列号）＋ GitHub 主页、仓库、Releases 三个入口＋复制版本信息。
+
+每个按钮都有真实动作与失败提示：SSH 终端先校验私钥与设备在线，打开网页先校验 18191 在监听，打开控台会回执行结果；同一个动作全应用只保留一处，不做「点了没反应」的装饰按钮。
 
 ---
 
@@ -38,11 +70,11 @@
 
 ---
 
-## 这次改了什么
+## 歌词与流光怎么做的
 
 ### 1. 歌词页重写
 
-以前的歌词就是一行行白字贴在封面下面滚。这一版把渲染管线整个重写了，前后对比看 [compare.png](docs/screenshots/compare.png)。
+以前的歌词就是一行行白字贴在封面下面滚。这一版把渲染管线整个重写了。
 
 - **逐字扫光**。整句一起亮改成前沿推着走，前沿是一段连续的柔边渐隐，跟着人声一个字一个字往前。
 - **折行不丢语义**。超长句按词边界折两行，第二行的扫光接着第一行继续，不会两行同时从左往右亮。
@@ -60,35 +92,143 @@
 5. 亮度映射抬底到 0.40、上限放到 1.24，暗部不出黑块，亮部能真提起来；
 6. 再叠四层角度、尺度、周期都不同的柔光（主色大光斑横穿画面、副色光斑绕行、双层纹理反向旋转、纹理层透明度缓慢呼吸），整块背景会以肉眼可见的速度在流动。
 
-### 3. AURA 控制中心
+---
 
-<p align="center">
-  <img src="docs/screenshots/aura-hub.jpg" width="86%" alt="控制中心总览页" />
-</p>
+## 一键部署
 
-- 1100×680 的暗色仪表盘，左栏七个页面：总览 / 连接 / 后台组件 / 运行日志 / 语音控制 / 日程编辑 / 关于。
-- 「关于」页列出运行环境（exe 路径、配置文件、adb、设备序列号）和作者主页、仓库、Releases 三个入口，另有「复制版本信息」方便贴到 Issue 里。
-- 切页带 180 ms 缓出滑入动画，只移动整块面板，不掉帧。
-- 版式走统一网格：左右 20、区块 18、行内 16、按钮行 40、状态卡 104，卡片等分后右边缘正好贴住内容右边线；`LX04Center.exe --layout out.txt` 会把每页每个控件的坐标和越界情况列出来自检。
-- 四张状态卡实时显示设备链路、桥接隧道、仪表盘服务、SSH 通道；异常项标红并写原因（比如「设备与电脑不同网段，只能靠 adb reverse」）。
-- 一键重连 / SSH 终端 / 打开网页 / 一键收尾，常用的操作不用背脚本名。
-- PerMonitorV2 DPI 适配，2K/4K 屏上文字和卡片不糊。
-- 缩放在 90%–200% 都能自洽：窗口尺寸按系统 DPI 定尺，拖到另一块不同缩放的屏会按新 DPI 重建界面；滚动条宽度取系统实际值而不是写死。`--layout out.txt 1.75` 可按指定缩放跑一遍版式自检，`--netcheck out.txt` 则把 device / reverse / forward / 端口监听四项探测结果打出来，便于和 `adb reverse --list` 对照。
-- 后台轮询走 PEB 直读与 adb server socket，不 fork 进程：整轮刷新约 12 ms（旧版 390 ms 量级），`--bench` 可复测。
+### 环境
 
-### 4. 一键部署
+- 小爱触屏音箱 LX04，已刷官改包 patch mod v5（提供 root / 无线 adb / SSH），开好 USB 调试
+- Windows 10/11 + PowerShell 5.1 以上
+- Python 3.10+（桥接服务，勾选 Add to PATH）
+- Android platform-tools（`adb`，放进 PATH 或用 `-Adb` 指定）
+- .NET 7 桌面运行时（只影响控制中心这一个 exe，缺了桥接照常跑；装：[dotnet.microsoft.com/download/dotnet/7.0](https://dotnet.microsoft.com/download/dotnet/7.0)）
+
+没刷官改包也能体验一部分（USB adb + 手动启动），但无线控台、语音闸门、开机自启用不了。
+
+### 装法 A：下载部署包（推荐）
+
+到 [Releases](https://github.com/Freesol916/lx04-aura/releases/latest) 下 `AURA-LX04-v3.4.zip`，**解压到哪都行**——E 盘、移动硬盘、带空格和中文的目录都试过，然后双击 `AURA-Install.cmd`。
+
+### 装法 B：clone 源码
 
 ```powershell
-# 全部搞定：装 8 个 APK、写设备序列号、拉起桥接、建桌面快捷方式、开控制中心
+git clone https://github.com/Freesol916/lx04-aura.git
+cd lx04-aura
 .\AURA-Install.cmd
 ```
 
-- `deploy/Install-AURA.ps1` 自己找 adb、识别唯一在线设备、逐个 `install -r`；
-- 首次运行把 `*.example.json` 复制成可用配置；
-- 桌面生成「AURA 控制中心 / 一键启动 / 一键停止」三个快捷方式，加 `-Autostart` 进开机自启；
-- 设备没插也能跑，`-SkipApps` 只做 PC 端。
+装完对音箱说「小爱同学 → 大肥鱼，打开音乐副屏」进歌词舞台；PC 端双击桌面「AURA 控制中心」看链路。
 
-### 5. 性能（1 GB 内存设备的红线）
+### 安装器开关
+
+| 开关 | 作用 |
+| --- | --- |
+| `-DryRun` | 干跑：打印每一步要做什么，不落盘、不起进程。装之前先看一遍，或者拿来验证包是否完好 |
+| `-SkipApps` | 只做 PC 端，不动音箱（APK 已经装过、只想更新控制中心时用） |
+| `-SkipPc` | 只推 APK，不碰 PC 端 |
+| `-NoBridge` | 不拉起 Python 桥接（只装不跑） |
+| `-NoHub` | 装完不自动打开控制中心 |
+| `-NoShortcut` | 不创建桌面快捷方式 |
+| `-Autostart` | 注册开机自启（登录时静默拉起桥接） |
+| `-Serial <序列号>` | 指定设备；省略时自动取当前唯一在线设备 |
+| `-Adb <路径>` | 指定 adb.exe |
+
+安装器会先做一轮预检（PowerShell / adb / Python / .NET 运行时 / 部署包完整性），缺硬依赖直接停下来说清楚缺什么，不会装到一半才报错。
+
+### 自定义路径与换机器
+
+- **装在哪儿就是哪儿**：安装器以脚本所在目录为项目根，不解压到固定盘符，不往 C 盘写项目文件。
+- **路径配置只有一份**：`%APPDATA%\LX04Center\config.json`（约 1 KB），安装时写入 `diyDir`、`adbExe`、`serial`；控制中心启动时按「环境变量 `LX04_DIY` → 这份配置 → 从 exe 位置逐级向上 → 各盘常见位置」找项目根，命中后写回配置。
+- **序列号不再写死**：换一台 LX04、换一根线，序列号本来就不同。取值顺序是「环境变量 `LX04_SERIAL` → 配置 → 安装器写的 `LX04.Local.ps1` → 现问 adb 谁在线」，识别到会写回配置。
+- **整目录搬走也能活**：搬完直接双击新位置的 `hub\LX04Center.exe`，它从 exe 位置反推项目根；实在认不出会弹窗让你指一次目录，或者点「连接 → 更多 ▾ → 定位项目目录…」。
+
+### 部署包怎么切分（为什么只发一个包）
+
+评估过按功能/设备拆包，结论是**不拆**：
+
+- 设备只有 LX04 一种，8 个 APK 全部面向同一台机器，按「设备端」拆没有第二个设备可拆；
+- 桥接的 Python 源码就是运行文件，拆成「精简包」并不能省掉它们，能省的只有 Android 源码与测试（约 1.5 MB），却会让「想改一行就重编译」的人找不到 `Build-*.ps1`；
+- 真正的差异化需求是「只装 PC 端 / 只刷 APK / 只装不跑」，这用安装器开关表达比多发几个包更清楚，也不会出现「下错包」；
+- 多包意味着多份 bug 修复要同步，8 MB 的包拆成 3 个各 3 MB，省下的流量抵不上维护成本。
+
+所以：**一个包 + 一组开关**。功能模块本身也是可选启停的（控制中心「后台组件」页），装完不想要哪个桥接，停掉即可。
+
+### 部署包自检
+
+包里的 `deploy\payload\manifest.sha256` 记录了每个 APK 和控制中心 exe 的 SHA256，安装时逐个比对，被杀软改过、下载断流都能当场发现。
+
+想验证整包能否正确部署（会解压到带空格和中文的路径、用隔离的 `%APPDATA%` 跑干跑和实装，不碰你现有的安装）：
+
+```powershell
+pwsh tools\Test-Deploy.ps1 -Keep
+```
+
+重新打包：
+
+```powershell
+pwsh tools\Pack-Release.ps1 -Version 3.4
+```
+
+---
+
+## 常用命令
+
+```powershell
+.\Start-LX04All.ps1      # 拉起全部桥接
+.\Stop-LX04All.ps1       # 全部停止
+.\Get-LX04Status.ps1     # 文本版状态总览
+.\Test-LX04All.ps1       # 跑全仓单测（Python + Java）
+```
+
+控制中心自带的排障入口（都在 exe 上跑，改完代码先跑这几条）：
+
+```powershell
+.\hub\LX04Center\LX04Center.exe --paths paths.txt      # 路径解析结果与来源
+.\hub\LX04Center\LX04Center.exe --netcheck net.txt     # device / reverse / forward / 端口
+.\hub\LX04Center\LX04Center.exe --layout ui.txt 1.75   # 按 175% 缩放做版式自检，[!] 为越界
+.\hub\LX04Center\LX04Center.exe --shot a.png 3         # 截第 4 页，用于文档
+```
+
+改完路径相关代码顺手跑一遍守卫：
+
+```powershell
+pwsh tools\Test-RepoPaths.ps1
+```
+
+它扫全仓源码，发现写死的盘符或用户目录就报错退出（确实必要的行加 `# path-ok`）。
+
+---
+
+## 仓库结构
+
+```
+.
+├─ AURA-Install.cmd          # 一键部署入口（双击即可）
+├─ deploy/
+│  ├─ Install-AURA.ps1       # 双端部署脚本（预检 + adb 安装 + 配置 + 快捷方式）
+│  └─ payload/
+│     ├─ apk/                # 8 个音箱端 APK
+│     ├─ hub/                # 控制中心 exe 与图标
+│     └─ manifest.sha256     # 部署包完整性清单
+├─ hub/LX04Center/           # 控制中心源码（WinForms / .NET 7）
+├─ music/                    # 原生黑胶音乐副屏 + QQ 音乐桥接
+├─ deck/                     # 无线 StreamDeck 控台
+├─ monitor/                  # PC 硬件实时监控
+├─ focus/                    # 离线翻页时钟与番茄钟
+├─ board/                    # 天气·日程·双向待办
+├─ pet/                      # AI 桌面伴侣（Model Muses 立绘 + 双平台额度）
+├─ voice/                    # 大肥鱼语音闸门
+├─ wallpaper/                # 壁纸工坊
+├─ tools/                    # 打包 / 部署自检 / 路径守卫
+└─ docs/screenshots/         # 效果图
+```
+
+各模块的说明在各自目录下的 `README.md`。
+
+---
+
+## 性能（1 GB 内存设备的红线）
 
 | 指标 | 数值 |
 | --- | --- |
@@ -96,6 +236,7 @@
 | 音乐副屏常驻内存 | ≈ 33 MiB |
 | 界面刷新 | 27–28 fps（36 ms 定帧循环） |
 | 桥接单帧延迟 | 1.0 s（`interval_sec`；SMTC 常驻进程把 2067 ms 压到 1–2 ms） |
+| 控制中心整轮刷新 | ≈ 12 ms（旧版 390 ms 量级，`--bench` 可复测） |
 | 项目自身的刷机动作 | 无（不刷机、不动系统分区） |
 
 ---
@@ -121,90 +262,14 @@
 
 ### ③ 本项目新增 / 重写的
 
-歌词舞台的全部渲染管线、封面双色流光算法、统一控制中心（WinForms + PerMonitorV2）、`deploy/` 一整套双端部署脚本。
+歌词舞台的全部渲染管线、封面双色流光算法、统一控制中心（WinForms + PerMonitorV2）、`deploy/` 双端部署脚本与 `tools/` 打包自检链路。
 
 ---
 
-## 开始用
+## 版本说明
 
-### 环境
-
-- 小爱触屏音箱 LX04，已刷官改包 patch mod v5（提供 root / 无线 adb / SSH），开好 USB 调试
-- Windows 10/11 + PowerShell 5.1 以上
-- Python 3.10+（桥接服务）
-- Android platform-tools（`adb`）
-
-没刷官改包也能体验一部分（USB adb + 手动启动），但无线控台、语音闸门、开机自启用不了。
-
-### 部署
-
-```powershell
-git clone https://github.com/Freesol916/lx04-aura.git
-cd lx04-aura
-.\AURA-Install.cmd
-```
-
-装完对音箱说「小爱同学 → 大肥鱼，打开音乐副屏」进歌词舞台；PC 端双击桌面「AURA 控制中心」看链路。
-
-### 常用命令
-
-```powershell
-.\Start-LX04All.ps1      # 拉起全部桥接
-.\Stop-LX04All.ps1       # 全部停止
-.\Get-LX04Status.ps1     # 文本版状态总览
-.\Test-LX04All.ps1       # 跑全仓单测
-```
-
-### 换盘、换目录、换机器
-
-控制中心不再假设自己装在哪个盘。启动时按这个顺序找项目根：
-
-1. 环境变量 `LX04_DIY`
-2. `%APPDATA%\LX04Center\config.json` 的 `diyDir`
-3. 从 exe 所在位置逐级向上，找带 `Start-LX04All.ps1` 或 `deploy` 的目录
-4. 各固定盘下的 `X:\lx04\diy`、`X:\diy`
-
-命中后写回 `config.json`，下次直接复用；全都找不到会弹窗让你指一次（也可以点「更多 ▾ → 定位项目目录」）。`adb`、`DroidDeck`、`supervisor` 走同样的逻辑，`LX04_ADB`、`LX04_DROIDDECK` 可临时覆盖。
-
-认错路径时先看它到底在找什么：
-
-```powershell
-.\hub\LX04Center\LX04Center.exe --paths paths.txt
-```
-
-会输出每一项的解析结果和来源。改完路径代码顺手跑一遍守卫：
-
-```powershell
-pwsh tools\Test-RepoPaths.ps1
-```
-
-它扫全仓源码，发现写死的盘符或用户目录就报错退出（确实必要的行加 `# path-ok`），CI 同样会跑。
-
----
-
-## 仓库结构
-
-```
-.
-├─ AURA-Install.cmd          # 一键部署入口（双击即可）
-├─ deploy/
-│  ├─ Install-AURA.ps1       # 双端部署脚本（adb 安装 + 桥接 + 快捷方式）
-│  └─ payload/
-│     ├─ apk/                # 8 个音箱端 APK
-│     └─ hub/LX04Center.exe  # 控制中心可执行文件
-├─ hub/LX04Center/           # 控制中心源码（WinForms / .NET 7）
-├─ music/                    # 原生黑胶音乐副屏 + QQ 音乐桥接
-├─ deck/                     # 无线 StreamDeck 控台
-├─ monitor/                  # PC 硬件实时监控
-├─ focus/                    # 离线翻页时钟与番茄钟
-├─ board/                    # 天气·日程·双向待办
-├─ pet/                      # AI 桌面伴侣（Model Muses 立绘 + 双平台额度）
-├─ voice/                    # 大肥鱼语音闸门
-├─ wallpaper/                # 壁纸工坊
-└─ docs/screenshots/         # 效果图
-```
-
-各模块的说明在各自目录下的 `README.md`。
+- **v3.4**：控制中心与部署包版本号统一（旧包叫 v2.3，容易和控制中心的 3.x 对不上）。本版包含「关于」页、按钮去重与隧道状态误报修复、DPI 自适应、安装器重写（干跑 / 开关 / 清单校验 / 自定义路径）。
+- 部署包从 v3.4 起带 `manifest.sha256`，旧包没有这个文件时安装器会跳过校验并提示。
 
 ---
 
@@ -214,6 +279,7 @@ pwsh tools\Test-RepoPaths.ps1
 - [ ] 控制中心跟随当前专辑色温整体换肤
 - [ ] 壁纸工坊支持视频壁纸的硬件解码回退
 - [ ] 一键部署支持 macOS / Linux 主机侧（bridge 已跳平台，差脚本）
+- [ ] 控制中心内置「检查更新」（对比 Release 版本号）
 
 ---
 

@@ -1,0 +1,90 @@
+﻿<#
+.SYNOPSIS
+    打包 AURA 一键部署包（v2.4+）：生成 payload 校验清单 → 按 git 跟踪文件打 zip → 打印摘要。
+
+.DESCRIPTION
+    只打仓库里被 git 跟踪的文件（外加刚生成的 manifest），因此不会混入 __pycache__、
+    .runtime、截图临时文件。zip 内部统一一层前缀 AURA-LX04-v<版本>\，
+    用户解压到任意目录（含空格、中文）都能直接跑 deploy\Install-AURA.ps1。
+
+.PARAMETER Version
+    版本号，决定 zip 名与内部目录名。
+
+.PARAMETER OutDir
+    输出目录，默认项目主目录。
+
+.EXAMPLE
+    pwsh -NoProfile -File .\tools\Pack-Release.ps1 -Version 2.4
+#>
+[CmdletBinding()]
+param(
+    [string]$Version = '2.4',
+    [string]$OutDir
+)
+
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$payload = Join-Path $root 'deploy\payload'
+if (-not (Test-Path -LiteralPath $payload)) { throw "找不到 $payload" }
+if (-not $OutDir) { $OutDir = Split-Path $root -Parent }
+
+# 1) payload 校验清单（APK + 控制中心），安装器会逐条比对
+$lines = @()
+Get-ChildItem -LiteralPath $payload -Recurse -File |
+    Where-Object { $_.Name -ne 'manifest.sha256' } |
+    Sort-Object FullName |
+    ForEach-Object {
+        $rel = $_.FullName.Substring($payload.Length + 1).Replace('\', '/')
+        $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        $lines += ($hash + ' *' + $rel)
+    }
+$manifest = Join-Path $payload 'manifest.sha256'
+[IO.File]::WriteAllLines($manifest, $lines, [Text.UTF8Encoding]::new($false))
+Write-Host ("清单：" + $lines.Count + " 个文件 → deploy\payload\manifest.sha256") -ForegroundColor Green
+
+# 2) 取 git 跟踪清单，排除不该进包的东西
+# core.quotePath=false：否则中文文件名会被转义成 \345\274\200 这种八进制串，按路径找不到文件
+$tracked = & git -c core.quotePath=false -C $root ls-files
+if ($LASTEXITCODE -ne 0) { throw 'git ls-files 失败：请在仓库内运行' }
+$exclude = @('(^|/)__pycache__/', '\.pyc$', '^\.runtime/', '^\.git')
+$keep = @($tracked | Where-Object {
+        $p = $_
+        -not ($exclude | Where-Object { $p -match $_ })
+    })
+# 未跟踪但必须进包的：刚生成的清单、首次生成的本地配置模板不需要
+$relManifest = 'deploy/payload/manifest.sha256'
+if ($keep -notcontains $relManifest) { $keep += $relManifest }
+
+Write-Host ("文件：" + $keep.Count + " 个") -ForegroundColor Green
+
+# 3) 舞台打包
+$prefix = "AURA-LX04-v$Version"
+$stage = Join-Path $env:TEMP ("aura-pack-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$stageRoot = Join-Path $stage $prefix
+New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
+
+$missing = @()
+foreach ($rel in $keep) {
+    $src = Join-Path $root ($rel -replace '/', '\')
+    if (-not (Test-Path -LiteralPath $src)) { $missing += $rel; continue }
+    $dst = Join-Path $stageRoot ($rel -replace '/', '\')
+    $dir = Split-Path $dst -Parent
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    Copy-Item -LiteralPath $src -Destination $dst -Force
+}
+if ($missing.Count -gt 0) { Write-Host ("[!] 清单里有 " + $missing.Count + " 个文件在磁盘上不存在，已跳过（先 git status 看看）") -ForegroundColor Yellow }
+
+$zipName = "AURA-LX04-v$Version.zip"
+$zipPath = Join-Path $OutDir $zipName
+if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+# 以舞台目录为根打包：条目自带 AURA-LX04-v<x>/ 前缀，不会多出一层临时目录名
+[IO.Compression.ZipFile]::CreateFromDirectory($stage, $zipPath, [IO.Compression.CompressionLevel]::Optimal, $false)
+Remove-Item -LiteralPath $stage -Recurse -Force
+
+$size = [math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB, 1)
+$hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+Write-Host ''
+Write-Host ("打包完成：" + $zipPath) -ForegroundColor Cyan
+Write-Host ("大小 " + $size + " MB   SHA256 " + $hash.Substring(0, 16) + "…") -ForegroundColor Gray
+Write-Host ("解压后运行：" + $prefix + "\AURA-Install.cmd") -ForegroundColor Gray
