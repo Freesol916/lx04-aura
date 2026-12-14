@@ -137,7 +137,7 @@
 
 ### 装法 A：下载部署包（推荐）
 
-到 [Releases](https://github.com/Freesol916/lx04-aura/releases/latest) 下 `AURA-LX04-v3.6.zip`，**解压到哪都行**——E 盘、移动硬盘、带空格和中文的目录都试过，然后双击 `AURA-Install.cmd`。
+到 [Releases](https://github.com/Freesol916/lx04-aura/releases/latest) 下最新的一键部署包（文件名形如 `AURA-LX04-v3.8.zip`，版本号以页面为准），**解压到哪都行**——E 盘、移动硬盘、带空格和中文的目录都试过，然后双击 `AURA-Install.cmd`。
 
 ### 装法 B：clone 源码
 
