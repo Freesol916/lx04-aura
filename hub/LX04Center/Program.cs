@@ -443,7 +443,7 @@ namespace LX04Center
 
                 if (Items.Count == 0)
                 {
-                    Gfx.Txt(g, "还没有日程。右边填内容点「添加」，音箱立牌 1~2 秒内同步。", fRow, Color.FromArgb(120, 128, 148),
+                    Gfx.Txt(g, "还没有日程：右边填内容，点「添加」后立牌 1~2 秒同步。", fRow, Color.FromArgb(120, 128, 148),
                         new Rectangle(Ui.P(16), HeadH + Ui.P(16), Math.Max(1, Width - Ui.P(32)), Ui.P(22)));
                 }
 
@@ -693,7 +693,7 @@ namespace LX04Center
                 Switch(pendingPage >= 0 ? pendingPage : page);
                 Opacity = 1;
                 RequestRefresh();
-                Log("就绪。左侧切换页面；语音控制页可看口令速查与启停。");
+                Log("就绪。左侧切页；「语音控制」页可查口令、开关功能。");
                 bool diyReady = Paths.DiyReady;
                 foreach (var n in Paths.Notes) Log(n);
                 if (diyReady) Log("adb：" + Paths.Adb);
@@ -846,8 +846,8 @@ namespace LX04Center
                 side.Controls.Add(n);
             }
 
-            string buildTag = "v3.3";
-            try { buildTag = "v3.3 · " + System.IO.File.GetLastWriteTime(Application.ExecutablePath).ToString("MM-dd HH:mm"); } catch { }
+            string buildTag = "v3.4";
+            try { buildTag = "v3.4 · " + System.IO.File.GetLastWriteTime(Application.ExecutablePath).ToString("MM-dd HH:mm"); } catch { }
             var ver = new Label { Text = buildTag, ForeColor = Color.FromArgb(78, 86, 104), BackColor = Pal.Side, AutoSize = true, Font = Ui.F("Consolas", 7.5f) };
             ver.Location = new Point(Ui.P(14), side.Height - Ui.P(26));
             side.Controls.Add(ver);
@@ -1048,8 +1048,8 @@ namespace LX04Center
                 more) + Ui.P(18);
 
             var tip = Block(pg, pad, y, cw,
-                "排查顺序：① 一键重连（补 reverse）→ ② 重启设备端 App → ③ 重启 DroidDeck → ④ 重启 ADB。\r\n" +
-                "断连根因通常是 adb server 重启 / USB 重插 / 设备重启清掉了 reverse 隧道，而设备和电脑不在同一网段，没有回落路径。",
+                "连不上按顺序试：一键重连 → 重启设备端 App → 重启 DroidDeck → 重启 ADB。\r\n" +
+                "多半是 reverse 隧道被 adb 重启、USB 重插或设备重启清掉了。",
                 Pal.Muted, 8.5f);
             y = tip.Bottom + Ui.P(14);
 
@@ -1083,7 +1083,7 @@ namespace LX04Center
 
             guard = new CheckBox
             {
-                Text = "窗口打开时自动补隧道（reverse + SSH，10 秒巡检）",
+                Text = "自动补隧道（reverse + SSH，每 10 秒巡检）",
                 ForeColor = Pal.Muted,
                 BackColor = Pal.Bg,
                 FlatStyle = FlatStyle.Flat,
@@ -1156,7 +1156,7 @@ namespace LX04Center
 
             notify = new CheckBox
             {
-                Text = "任务完成播报（等同说：大肥鱼，打开/关闭任务播报）",
+                Text = "任务完成播报（也可说：大肥鱼，打开任务播报）",
                 ForeColor = Pal.Muted,
                 BackColor = Pal.Bg,
                 FlatStyle = FlatStyle.Flat,
@@ -1175,8 +1175,8 @@ namespace LX04Center
             y += notify.Height + Ui.P(14);
 
             var usage = Block(pg, pad, y, cw,
-                "用法：先喊「小爱同学」等它应答，再说「大肥鱼，打开计算器」。\r\n" +
-                "「大肥鱼」是口令前缀，不是独立唤醒词；只有这个前缀开头的完整口令才由电脑执行，其余仍交给原厂小爱。",
+                "先喊「小爱同学」，等应答后说「大肥鱼，打开计算器」。\r\n" +
+                "「大肥鱼」只是口令前缀，不带它的指令仍交给原厂小爱。",
                 Color.FromArgb(168, 176, 196), 8.5f);
             y = usage.Bottom + Ui.P(12);
 
@@ -1251,7 +1251,7 @@ namespace LX04Center
                 editingId = it.Id;
                 todoText.Text = it.Text;
                 todoTag.Text = it.Tag;
-                agendaHint.Text = "正在编辑：「" + it.Text + "」—— 改完点「保存修改」，或直接点「添加」当新条目。";
+                agendaHint.Text = "正在编辑「" + it.Text + "」：改完点「保存修改」，或点「添加」当新条目。";
             };
             pg.Controls.Add(todoList);
 
@@ -1294,7 +1294,7 @@ namespace LX04Center
                 Btn("清空已完成", Pal.Btn, Pal.Text, ClearDoneAgenda, true)) + Ui.P(14);
 
             agendaHint = Block(pg, rightX, ry, rightW,
-                "点左边方框可直接打勾（音箱上点同一行也会同步回来）；点整行选中后可删除或完成。改完保存，立牌 1~2 秒刷新。",
+                "点方框即打勾，音箱上勾选也会同步回来；点整行可选中后删除或完成。改完保存，立牌 1~2 秒刷新。",
                 Color.FromArgb(140, 148, 168), 8.5f);
             pg.AutoScrollMinSize = new Size(0, Math.Max(y + listH + Ui.P(16), ry + agendaHint.Height + Ui.P(16)));
         }
@@ -1308,7 +1308,7 @@ namespace LX04Center
             todoText.Clear();
             todoTag.Clear();
             editingId = null;
-            agendaHint.Text = "已写入 todos.json，立牌 1~2 秒内同步。";
+            agendaHint.Text = "已写入，立牌 1~2 秒内同步。";
             RequestRefresh();
         }
 
@@ -1373,15 +1373,53 @@ namespace LX04Center
         private void Switch(int idx)
         {
             if (idx < 0 || idx >= pages.Count) return;
+            bool same = (page == idx && pages[idx].Visible);
             page = idx;
             for (int i = 0; i < pages.Count; i++) pages[i].Visible = i == idx;
             for (int i = 0; i < navs.Count; i++) { navs[i].Active = i == idx; navs[i].Invalidate(); }
             // 切页时把新页面整块重画 + 整窗刷新，避免上一页残留
             pages[idx].BringToFront();
+            if (!same) PlayPageTransition(pages[idx]);
             RepaintAll();
         }
 
+        private System.Windows.Forms.Timer _pageAnim;
+        private Control _pageAnimTarget;
+        private float _pageAnimT;
+
+        /// <summary>新页面从右侧滑入，180 ms 缓出；只移动整块面板，不动子控件，开销可以忽略。</summary>
+        private void PlayPageTransition(Control pg)
+        {
+            try
+            {
+                var home = new Point(Ui.P(SIDE), Ui.P(TOP));
+                pg.Location = new Point(home.X + Ui.P(26), home.Y + Ui.P(8));
+                _pageAnimTarget = pg;
+                _pageAnimT = 0f;
+
+                if (_pageAnim == null)
+                {
+                    _pageAnim = new System.Windows.Forms.Timer { Interval = 15 };
+                    _pageAnim.Tick += (s, e) =>
+                    {
+                        if (_pageAnimTarget == null || _pageAnimTarget.IsDisposed) { _pageAnim.Stop(); return; }
+                        _pageAnimT += 0.08f;
+                        float t = Math.Min(1f, _pageAnimT);
+                        float k = 1f - (float)Math.Pow(1f - t, 3); // 缓出
+                        var b = new Point(Ui.P(SIDE), Ui.P(TOP));
+                        _pageAnimTarget.Location = new Point(
+                            b.X + (int)Math.Round(Ui.P(26) * (1 - k)),
+                            b.Y + (int)Math.Round(Ui.P(8) * (1 - k)));
+                        if (t >= 1f) { _pageAnimTarget.Location = b; _pageAnim.Stop(); }
+                    };
+                }
+                if (!_pageAnim.Enabled) _pageAnim.Start();
+            }
+            catch { }
+        }
+
         public void SetPage(int idx) { pendingPage = idx; if (pages.Count > 0) Switch(idx); }
+        
 
         private void RestartSelected()
         {
@@ -1635,7 +1673,8 @@ namespace LX04Center
             {
                 var f = new MainForm();
                 int pg = args.Length >= 3 ? int.Parse(args[2]) : 0;
-                var t = new System.Windows.Forms.Timer { Interval = 1800 };
+                int dly = args.Length >= 4 ? int.Parse(args[3]) : 1800;   // 第 4 个参数可指定延迟，便于抓动画中间帧
+                var t = new System.Windows.Forms.Timer { Interval = Math.Max(16, dly) };
                 t.Tick += (s, e) =>
                 {
                     t.Stop();
