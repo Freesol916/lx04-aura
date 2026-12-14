@@ -1167,7 +1167,7 @@ namespace LX04Center
             env.Lines.AddRange(new[]
             {
                 "版本      " + BuildTag(),
-                "运行时    .NET " + Environment.Version.ToString(2) + " · win-x64 · 自包含单文件",
+                "运行时    .NET " + Environment.Version.ToString(2) + " · win-x64 · 单文件 exe（需桌面运行时）",
                 "程序      " + Application.ExecutablePath,
                 "配置      " + Paths.ConfigFile,
                 "项目      " + Paths.DiyRoot,
@@ -1207,7 +1207,7 @@ namespace LX04Center
 
             y = Section(pg, pad, y, "致谢与反馈");
             var thanks = Block(pg, pad, y, cw,
-                "DroidDeck（设备端仪表盘）· Android adb · .NET 7 WinForms —— 站在这些轮子上才跑得起来。\r\n" +
+                "DroidDeck（设备端仪表盘）· Android adb · .NET WinForms —— 站在这些轮子上才跑得起来。\r\n" +
                 "许可是 MIT：随便改、随便发，留个版权声明就行。\r\n" +
                 "有 bug 或想法：仓库里提 Issue，顺手点一下「复制版本信息」贴进去，定位能快一半。",
                 Color.FromArgb(140, 148, 168), 8.5f);

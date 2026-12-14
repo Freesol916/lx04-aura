@@ -122,20 +122,20 @@ try { $pythonExe = (Get-Command python.exe -ErrorAction SilentlyContinue).Source
 if ($pythonExe -or $pythonw) { Write-Ok ("Python：" + ($pythonw, $pythonExe | Where-Object { $_ } | Select-Object -First 1)) }
 else { Write-Bad '未找到 Python：需要 Python 3.10+ 并勾选 Add to PATH' }
 
-# 控制中心要 .NET 7 桌面运行时（单文件但不是自包含）
+# 控制中心要 .NET 8 桌面运行时（单文件但不是自包含；9/10 也能跑）
 $dotnetOk = $false
 try {
     $runtimes = & dotnet --list-runtimes 2>$null
-    if ($runtimes -match 'Microsoft\.WindowsDesktop\.App 7\.') { $dotnetOk = $true }
+    if ($runtimes -match 'Microsoft\.WindowsDesktop\.App ([89]|1[0-9])\.') { $dotnetOk = $true }
 } catch { }
 if (-not $dotnetOk) {
     $wd = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
     try {
-        if (Get-ItemProperty $wd -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'Windows Desktop Runtime 7' }) { $dotnetOk = $true }
+        if (Get-ItemProperty $wd -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'Windows Desktop Runtime ([89]|1[0-9])' }) { $dotnetOk = $true }
     } catch { }
 }
-if ($dotnetOk) { Write-Ok '.NET 7 桌面运行时：已安装' }
-else { Write-Warn2 '未检测到 .NET 7 桌面运行时：桥接照常跑，但控制中心打不开（装一下：https://dotnet.microsoft.com/download/dotnet/7.0）' }
+if ($dotnetOk) { Write-Ok '.NET 8 桌面运行时：已安装' }
+else { Write-Warn2 '未检测到 .NET 8 桌面运行时：桥接照常跑，但控制中心打不开（装一下：https://dotnet.microsoft.com/download/dotnet/8.0）' }
 
 # 部署包完整性：有清单就逐文件比对
 $manifest = Join-Path $payload 'manifest.sha256'

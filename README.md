@@ -104,7 +104,7 @@
 - Windows 10/11 + PowerShell 5.1 以上
 - Python 3.10+（桥接服务，勾选 Add to PATH）
 - Android platform-tools（`adb`，放进 PATH 或用 `-Adb` 指定）
-- .NET 7 桌面运行时（只影响控制中心这一个 exe，缺了桥接照常跑；装：[dotnet.microsoft.com/download/dotnet/7.0](https://dotnet.microsoft.com/download/dotnet/7.0)）
+- .NET 8 桌面运行时（只影响控制中心这一个 exe，缺了桥接照常跑；装：[dotnet.microsoft.com/download/dotnet/8.0](https://dotnet.microsoft.com/download/dotnet/8.0)）
 
 没刷官改包也能体验一部分（USB adb + 手动启动），但无线控台、语音闸门、开机自启用不了。
 
@@ -242,7 +242,7 @@ pwsh tools\Test-RepoPaths.ps1
 │     ├─ apk/                # 8 个音箱端 APK
 │     ├─ hub/                # 控制中心 exe 与图标
 │     └─ manifest.sha256     # 部署包完整性清单
-├─ hub/LX04Center/           # 控制中心源码（WinForms / .NET 7）
+├─ hub/LX04Center/           # 控制中心源码（WinForms / .NET 8）
 ├─ music/                    # 原生黑胶音乐副屏 + QQ 音乐桥接
 ├─ deck/                     # 无线 StreamDeck 控台
 ├─ monitor/                  # PC 硬件实时监控
@@ -299,7 +299,7 @@ pwsh tools\Test-RepoPaths.ps1
 
 ## 版本说明
 
-- **v3.5**：版本号收敛到 `VERSION` 一处（编译注入程序集、打包命名、README 徽章同源）；控制中心内置「检查更新」；日志落盘到 `%LOCALAPPDATA%\LX04Center\logs` 并可一键导出诊断包；新增 `AURA-Uninstall.cmd`（五步逐项询问，默认不动项目目录与已装 APK）。
+- **v3.5**：控制中心迁至 **.NET 8**（LTS 长支持版本，单文件 exe 671 KB；安装器预检同步改判 8+）；版本号收敛到 `VERSION` 一处（编译注入程序集、打包命名、README 徽章同源）；控制中心内置「检查更新」；日志落盘到 `%LOCALAPPDATA%\LX04Center\logs` 并可一键导出诊断包；新增 `AURA-Uninstall.cmd`（五步逐项询问，默认不动项目目录与已装 APK）。
 - **v3.4**：控制中心与部署包版本号统一（旧包叫 v2.3，容易和控制中心的 3.x 对不上）。本版包含「关于」页、按钮去重与隧道状态误报修复、DPI 自适应、安装器重写（干跑 / 开关 / 清单校验 / 自定义路径）。
 - 部署包从 v3.4 起带 `manifest.sha256`，旧包没有这个文件时安装器会跳过校验并提示。
 
@@ -307,7 +307,7 @@ pwsh tools\Test-RepoPaths.ps1
 
 ## 路线图
 
-- [ ] 控制中心迁到 .NET 8（长支持版本；本机网络下载 SDK 受限，代码已备好版本注入，切框架只改一行）
+- [x] 控制中心已迁到 .NET 8（LTS，单文件 exe 671 KB）
 - [ ] 歌词页双语对照（原文 + 翻译行）
 - [ ] 控制中心跟随当前专辑色温整体换肤
 - [ ] 壁纸工坊支持视频壁纸的硬件解码回退
