@@ -20,6 +20,14 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 RUNTIME = HERE / 'runtime'
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
+try:  # 心跳：让控制中心能区分「进程在但卡死」与「正常」
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from lx04_hb import beat as _hb_beat
+except Exception:  # 心跳只是增强信息，缺了不影响桥接本体
+    def _hb_beat(*_a, **_k):
+        return False
 PET = 'io.lx04.codexpet/.MainActivity'
 WALLPAPER = 'io.lx04.wallpaper/.MainActivity'
 MONITOR = 'io.lx04.pcmonitor/.MainActivity'
@@ -543,6 +551,7 @@ def run():
                 pass
             state['updated_ms'] = int(time.time() * 1000)
             atomic_json(RUNTIME / 'connection.json', state)
+            _hb_beat('voice', connected=state['connected'], commands=state['command_count'])
     except KeyboardInterrupt:
         pass
     finally:

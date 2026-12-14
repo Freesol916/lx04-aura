@@ -18,6 +18,16 @@ from typing import Optional, Tuple
 from link import DeviceTransport, NetworkRecovery, RetryPolicy
 from quota import QuotaCollector
 
+try:  # 心跳：让控制中心能区分「进程在但卡死」与「正常」（本文件在 pet/bridge 下，根目录要上两级）
+    import sys as _sys, pathlib as _pl
+    _root = _pl.Path(__file__).resolve().parent.parent.parent
+    if str(_root) not in _sys.path:
+        _sys.path.insert(0, str(_root))
+    from lx04_hb import beat as _hb_beat
+except Exception:  # 心跳只是增强信息，缺了不影响桥接本体
+    def _hb_beat(*_a, **_k):
+        return False
+
 MAX_LINE = 1024 * 1024
 TAIL_BYTES = 8 * 1024 * 1024
 TOOL_CALLS = {"function_call", "custom_tool_call"}
@@ -527,6 +537,7 @@ class Bridge:
         previous_tick = time.monotonic()
         while True:
             now = time.monotonic()
+            _hb_beat("pet", seq=getattr(self, "sequence", None))
             if now - previous_tick > 30:
                 # A socket surviving Windows sleep often looks open until a long timeout.
                 self.transport.close()

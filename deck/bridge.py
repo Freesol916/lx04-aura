@@ -27,6 +27,12 @@ try:
 except ImportError:
     maybe_heal_ssh = None
 
+try:  # 心跳：让控制中心能区分「进程在但卡死」与「正常」
+    from lx04_hb import beat as _hb_beat
+except Exception:  # 心跳只是增强信息，缺了不影响桥接本体
+    def _hb_beat(*_a, **_k):
+        return False
+
 if os.name == "nt":
     import msvcrt
 
@@ -631,6 +637,7 @@ def main(argv: Optional[list] = None) -> int:
     try:
         while True:
             t0 = time.monotonic()
+            _hb_beat("deck", seq=seq, link_ok=fail_streak == 0)
             payload = {
                 "source": cfg.get("source", "lx04-streamdeck-bridge"),
                 "stream": cfg.get("stream", "lx04-streamdeck-v1"),

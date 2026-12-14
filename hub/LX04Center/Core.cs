@@ -18,6 +18,11 @@ namespace LX04Center
         public string Key, Name, Kind, Pattern, Starter, State;
         public bool Running;
         public int Pid;
+        /// <summary>心跳文件里最后一次落盘距今的秒数；-1 表示这个模块没有心跳文件。</summary>
+        public double HbAge = -1;
+
+        /// <summary>true 表示进程在跑但整套安装里一个心跳都没有——多半是没重启过的旧版桥接，不该报警。</summary>
+        public bool HbOld;
     }
 
     internal static class Core
@@ -271,6 +276,69 @@ namespace LX04Center
 
         static readonly Ttl ModuleCache = new Ttl();
 
+        // ---------------- 桥接心跳 ----------------
+
+        /// <summary>心跳目录：桥接侧的 lx04_hb.py 写这里，控制中心只读。</summary>
+        public static readonly string HB_DIR = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LX04Center", "hb");
+
+        /// <summary>超过这么久没心跳就算卡死；桥接最长间隔约 1.5 秒，留 10 倍余量。</summary>
+        public const int HB_FRESH_SEC = 15;
+
+        /// <summary>刚拉起的桥接要留出初始化时间，这段时间没心跳算「启动中」而不是「卡死」。</summary>
+        public const int HB_START_GRACE_SEC = 20;
+
+        /// <summary>进程已经活了多久（秒）；取不到返回 -1。</summary>
+        public static double ProcAgeSec(int pid)
+        {
+            if (pid <= 0) return -1;
+            try { using (var p = System.Diagnostics.Process.GetProcessById(pid)) return Math.Max(0, (DateTime.Now - p.StartTime).TotalSeconds); }
+            catch { return -1; }
+        }
+
+        /// <summary>心跳距今秒数；没有文件返回 -1（刚启动或该模块没接心跳）。</summary>
+        public static double HbAgeSec(string key)
+        {
+            try
+            {
+                var fi = new System.IO.FileInfo(System.IO.Path.Combine(HB_DIR, key + ".json"));
+                if (!fi.Exists) return -1;
+                return Math.Max(0, (DateTime.Now - fi.LastWriteTime).TotalSeconds);
+            }
+            catch { return -1; }
+        }
+
+        /// <summary>心跳目录里是否已经有过任意一个心跳文件。</summary>
+        public static bool HbAnyFile()
+        {
+            try { return System.IO.Directory.Exists(HB_DIR) && System.IO.Directory.EnumerateFiles(HB_DIR, "*.json").Any(); }
+            catch { return false; }
+        }
+
+        /// <summary>心跳明细（心跳文件里的 extra 字段），排障时看一口气写没写。</summary>
+        public static string HbText(ModuleItem m)
+        {
+            if (m == null || m.Kind == "服务") return "";
+            if (!m.Running) return "";
+            if (m.HbOld) return "旧版桥接，还没接入心跳（重启一次即可）";
+            if (m.HbAge < 0) return "进程在跑但没有心跳（可能已卡死）";
+            string s = m.HbAge < 1 ? "刚刚" : ((int)m.HbAge) + " 秒前";
+            try
+            {
+                var txt = System.IO.File.ReadAllText(System.IO.Path.Combine(HB_DIR, m.Key + ".json"));
+                var node = System.Text.Json.Nodes.JsonNode.Parse(txt) as System.Text.Json.Nodes.JsonObject;
+                var bits = new List<string>();
+                foreach (var k in new[] { "seq", "link_ok", "connected", "commands" })
+                {
+                    if (node != null && node.TryGetPropertyValue(k, out var v) && v != null)
+                        bits.Add(k + "=" + v.ToJsonString().Trim('"'));
+                }
+                if (bits.Count > 0) s += "（" + string.Join(" · ", bits) + "）";
+            }
+            catch { }
+            return s;
+        }
+
         /// <summary>让下一轮刷新重新扫描（启动、停止、重启之后调用）</summary>
         public static void InvalidateModules() { ModuleCache.Clear(); }
 
@@ -356,8 +424,25 @@ namespace LX04Center
             }
 
             bool paused = System.IO.File.Exists(PAUSE_FILE);
+            bool hbSeen = HbAnyFile();     // 这套安装里有没有任何一个桥接在写心跳
             foreach (var d in defs)
-                d.State = d.Running ? "运行中" : "已停止";
+            {
+                // 进程在 ≠ 活着：桥接主循环每轮 beat() 写一次心跳，超过 15 秒没动静就是卡住了
+                d.HbAge = d.Kind == "服务" ? -1 : HbAgeSec(d.Key);
+                d.HbOld = false;
+                if (!d.Running) d.State = "已停止";
+                else if (d.Kind == "服务") d.State = "运行中";      // DroidDeck 是别人的进程，没有心跳
+                else if (d.HbAge < 0)
+                {
+                    // 没有心跳文件：刚拉起来算「启动中」；跑过头还没心跳，要么是旧版桥接、要么真卡死了
+                    double life = ProcAgeSec(d.Pid);
+                    if (life >= 0 && life <= HB_START_GRACE_SEC) d.State = "启动中";
+                    else if (!hbSeen) { d.State = "运行中"; d.HbOld = true; }   // 一个心跳都没有 → 旧版桥接，别误报
+                    else d.State = "无响应";
+                }
+                else if (d.HbAge <= HB_FRESH_SEC) d.State = "运行中";
+                else d.State = "无响应";
+            }
             return defs;
         }
 

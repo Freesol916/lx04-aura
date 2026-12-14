@@ -386,7 +386,10 @@ namespace LX04Center
                         using (var b = new SolidBrush(Color.FromArgb(14, 255, 255, 255))) g.FillRectangle(b, Ui.P(6), y + 1, Width - Ui.P(12), RowH - 2);
                     }
 
-                    Color st = it.State == "运行中" ? Pal.Ok : it.State == "已暂停" ? Pal.Warn : Color.FromArgb(116, 124, 144);
+                    Color st = it.State == "运行中" ? Pal.Ok
+                        : it.State == "无响应" ? Pal.Err
+                        : it.State == "已暂停" || it.State == "启动中" ? Pal.Warn
+                        : Color.FromArgb(116, 124, 144);
                     using (var dot = new SolidBrush(st))
                         g.FillEllipse(dot, new Rectangle(xDot, y + RowH / 2 - Ui.P(3), Ui.P(6), Ui.P(6)));
 
@@ -724,6 +727,7 @@ namespace LX04Center
         private TextBox logBox;
         private Label miniLog;
         private CheckBox guard;
+        private Label hbHint;
         private CheckBox notify;
         private Label pillText;
         private Panel pill;
@@ -1245,7 +1249,7 @@ namespace LX04Center
                 ccx += ccW[i] + Ui.P(12);
             }
             ccLayout = ccArr[0]; ccNet = ccArr[1]; ccPath = ccArr[2]; ccUpd = ccArr[3];
-            y += Ui.P(104) + Ui.P(SEC);
+            y += Ui.P(104) + Ui.P(10);
             RenderUpdate();   // 重建界面（换 DPI / 换屏）后把上次的更新结论放回来
 
             // 链接：三个按钮指向三个不同目标，互不重复
@@ -1277,10 +1281,10 @@ namespace LX04Center
                 "adb       " + Paths.Adb,
                 "设备      " + Core.SERIAL,
                 "日志      " + LogDir,
-                "命令行    --layout / --netcheck / --shot / --diag / --update"
+                "命令行    --layout / --netcheck / --hb / --shot / --diag / --update"
             });
             pg.Controls.Add(env);
-            y += env.Height + Ui.P(SEC);
+            y += env.Height + Ui.P(4);
 
             // 说明与致谢压成一行：关于页要一屏放得下，细节留给 README
             y += Ui.P(2);
@@ -1504,7 +1508,20 @@ namespace LX04Center
                 Font = Ui.F("Microsoft YaHei UI", 8.5f)
             };
             pg.Controls.Add(guard);
-            pg.AutoScrollMinSize = new Size(0, guard.Bottom + Ui.P(GAP));
+            pg.AutoScrollMinSize = new Size(0, guard.Bottom + Ui.P(6));
+
+            // 心跳摘要：进程在但卡死，这行会直接点名
+            hbHint = new Label
+            {
+                Text = "",
+                ForeColor = Pal.Muted,
+                BackColor = Pal.Bg,
+                AutoSize = true,
+                Location = new Point(pad, guard.Bottom + Ui.P(6)),
+                Font = Ui.F("Microsoft YaHei UI", 8.5f)
+            };
+            pg.Controls.Add(hbHint);
+            pg.AutoScrollMinSize = new Size(0, hbHint.Bottom + Ui.P(GAP));
         }
 
         // ---------------- 日志 ----------------
@@ -2067,8 +2084,18 @@ namespace LX04Center
                 cards[3].Update(Core.SSH_PORT.ToString(), ssh ? "forward 已建立" : "未建立（点 SSH 会自动建）", ssh ? Pal.Ok : Pal.Muted);
             }
 
-            string verdict = !dev ? "● 设备离线" : !rev ? "● 隧道丢失" : conn == 0 ? "● 客户端未连" : !ddRun ? "● 服务未启动" : "● 一切正常";
-            bool allOk = dev && rev && conn > 0 && ddRun;
+            // 进程在但心跳停了 = 卡死，比"没启动"更严重，优先级放在链路检查之后
+            var hung = new List<ModuleItem>();
+            int hbCount = 0, hbDead = 0;
+            foreach (var m in s.Modules)
+            {
+                if (m.Kind == "服务") continue;
+                if (m.Running) { hbCount++; if (m.State == "无响应") { hbDead++; hung.Add(m); } }
+            }
+
+            string verdict = !dev ? "● 设备离线" : !rev ? "● 隧道丢失" : conn == 0 ? "● 客户端未连" : !ddRun ? "● 服务未启动"
+                : hung.Count > 0 ? "● " + hung.Count + " 个桥接无响应" : "● 一切正常";
+            bool allOk = dev && rev && conn > 0 && ddRun && hung.Count == 0;
             if (pillText != null) { pillText.Text = verdict; pillText.ForeColor = allOk ? Pal.Ok : Pal.Err; }
 
             var lines = new List<string>
@@ -2079,6 +2106,7 @@ namespace LX04Center
                 "bridge conn : " + conn + " 条  →  127.0.0.1:" + Core.DD_PORT,
                 "droiddeck   : " + (ddRun ? "PID " + ddPid + " / " + (ddListen ? "监听中" : "未监听") : "未运行"),
                 "ssh forward : " + (ssh ? "tcp:" + Core.SSH_PORT + " → 设备 2222 已建立" : "未建立（点一键重连自动补）"),
+                "bridge hb   : " + (hbCount == 0 ? "无桥接在跑" : (hbCount - hbDead) + "/" + hbCount + " 心跳正常" + (hbDead > 0 ? "，" + string.Join("、", hung.ConvertAll(m => m.Name)) + " 已卡死" : "")),
                 "net         : 设备与电脑不同网段，无 LAN 回落，只能靠 adb reverse"
             };
             if (info != null) info.SetLines(lines);
@@ -2090,6 +2118,18 @@ namespace LX04Center
                 list.Items = s.Modules;
                 list.Selected = (sel >= 0 && sel < list.Items.Count) ? sel : -1;
                 list.Invalidate();
+            }
+
+            if (hbHint != null)
+            {
+                if (hbCount == 0) { hbHint.Text = "心跳：当前没有桥接在跑"; hbHint.ForeColor = Pal.Muted; }
+                else if (hbDead > 0)
+                {
+                    var names = string.Join("、", hung.ConvertAll(m => m.Name)) + "（" + ((int)hung[0].HbAge) + " 秒无心跳）";
+                    hbHint.Text = "心跳：进程在但已卡死 —— " + names + "，点「重启选中」";
+                    hbHint.ForeColor = Pal.Err;
+                }
+                else { hbHint.Text = "心跳：" + hbCount + "/" + hbCount + " 桥接正常（15 秒内有心跳）"; hbHint.ForeColor = Pal.Ok; }
             }
 
             var vs = s.Voice ?? new Core.VoiceState();
@@ -2332,6 +2372,26 @@ namespace LX04Center
                 // 检查更新自检：把比对结果写到指定文件
                 var lines = new List<string>();
                 try { lines.AddRange(Core.CheckUpdate()); }
+                catch (Exception ex) { lines.Add("EX " + ex.Message); }
+                System.IO.File.WriteAllLines(args[1], lines, new System.Text.UTF8Encoding(false));
+                return;
+            }
+
+            if (args.Length >= 2 && args[0] == "--hb")
+            {
+                // 心跳自检：一次性打印各桥接的心跳年龄与判定，便于无人值守验证
+                var lines = new List<string>();
+                lines.Add("version=" + Core.AppVersion);
+                lines.Add("hb_dir=" + Core.HB_DIR + (System.IO.Directory.Exists(Core.HB_DIR) ? "" : " (不存在)"));
+                lines.Add("fresh_sec=" + Core.HB_FRESH_SEC);
+                try
+                {
+                    foreach (var m in Core.Modules())
+                    {
+                        lines.Add(string.Format("{0,-8} run={1,-5} hbAge={2,-7} state={3}  {4}",
+                            m.Key, m.Running, m.HbAge < 0 ? "none" : ((int)m.HbAge) + "s", m.State, Core.HbText(m)));
+                    }
+                }
                 catch (Exception ex) { lines.Add("EX " + ex.Message); }
                 System.IO.File.WriteAllLines(args[1], lines, new System.Text.UTF8Encoding(false));
                 return;

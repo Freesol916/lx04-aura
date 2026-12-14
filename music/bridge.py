@@ -34,6 +34,12 @@ try:
 except ImportError:
     maybe_heal_ssh = None
 
+try:  # 心跳：让控制中心能区分「进程在但卡死」与「正常」
+    from lx04_hb import beat as _hb_beat
+except Exception:  # 心跳只是增强信息，缺了不影响桥接本体
+    def _hb_beat(*_a, **_k):
+        return False
+
 from qqmusic_provider import (
     QQMusicApiClient,
     adjust_system_volume,
@@ -1133,6 +1139,7 @@ def main(argv: Optional[list] = None) -> int:
     try:
         while True:
             t0 = time.monotonic()
+            _hb_beat("music", seq=seq)
             # ---- 高速轻量帧：同一条会话里只 cat action.json，按键 100ms 级拾取 ----
             act_raw, _ = link.poll_action()
             pending = gate.evaluate(act_raw)

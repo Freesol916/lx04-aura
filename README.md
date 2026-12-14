@@ -1,7 +1,7 @@
 # AURA · 小爱触屏音箱 LX04 桌面副屏
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v3.6-2563eb?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v3.7-2563eb?style=flat-square">
   <img alt="android" src="https://img.shields.io/badge/Android-8.1_·_ARMv7-374151?style=flat-square">
   <img alt="device" src="https://img.shields.io/badge/LX04-800×480-0891b2?style=flat-square">
   <img alt="apk" src="https://img.shields.io/badge/APK-94_KB-7c3aed?style=flat-square">
@@ -41,7 +41,7 @@
 
 - **总览**：四张状态卡（设备链路 / 桥接隧道 / 仪表盘服务 / SSH 通道）＋一键重连、SSH 终端、打开网页、一键收尾；下面直接给出 reverse、forward、连接数、PID 的实测值。
 - **连接**：链路诊断在上、主操作居中（重建隧道 / 断开桥接）、服务维护在下（重启 ADB / DroidDeck / 设备端 App）；连不上时按页面提示的顺序试即可。
-- **后台组件**：七个桥接的脸色一眼看完（运行中 / 已停止 / 按需），启动全部、停止全部、重启选中、打开控台，列表高度按实际组件数算。
+- **后台组件**：七个桥接的脸色一眼看完（运行中 / 启动中 / 无响应 / 已停止），启动全部、停止全部、重启选中、打开控台，列表高度按实际组件数算；列表下面一行直接给出「3/3 桥接正常」或点名哪个卡死了。
 - **运行日志**：全量日志成卡片，清空只清屏不删文件；「导出诊断包」把日志、路径、链路探测、环境、配置打成一个 zip；「打开日志目录」直达 `%LOCALAPPDATA%\LX04Center\logs`（按天分文件，单文件超 4 MB 自动换卷）。
 - **语音控制**：三张语音卡＋启停按钮＋口令速查表，勾选式开关（任务播报）。
 - **日程编辑**：左列日程、右列编辑，增删改都走确认，改完立刻同步到音箱立牌。
@@ -50,6 +50,17 @@
 自检就是把 `--layout`、`--netcheck`、`--paths` 三件事一次跑完，结果并排落在卡片里：版式看有没有控件压边（正常 / 越界 N 处），链路看设备在不在、reverse 18191 与 SSH 通道齐不齐，路径看项目根和 adb 各自是怎么找到的。不用开终端，也不用去翻日志。
 
 「检查更新」的结论同样在卡片里（已是最新 / 有新版本 vX.Y / 检查失败）。真有新版本时才出现「忽略此版本 vX.Y」，点过之后写进 `config.json`，重启也不再提示；想恢复点「取消忽略」。
+
+**进程在 ≠ 活着。** 看进程列表只能知道 python 起没起来，看不出它是不是卡在某次 SSH 阻塞里。所以每个桥接在主循环里调一次 `beat()`，往 `%LOCALAPPDATA%\LX04Center\hb\<模块>.json` 写一个原子替换的时间戳（最多每秒一次，异常吞掉，不影响桥接本体）；控制中心只读这个目录，据此分四态：
+
+| 状态 | 判定 | 含义 |
+|---|---|---|
+| 运行中 | 心跳 ≤ 15 秒 | 真活着 |
+| 启动中 | 进程在、刚起来还没落第一拍 | 正常过渡，别慌 |
+| 无响应 | 进程在、心跳超 15 秒没动 | 卡死，点「重启选中」 |
+| 已停止 | 进程不在（正常退出会自己删心跳） | 没跑 |
+
+顶部胶囊也会跟着变「● N 个桥接无响应」。这一栏的判定有 `--hb hb.txt` 可以离线验证，不用开界面猜。
 
 日志从第一次点击起就同时写内存列表和磁盘文件 `hub-yyyyMMdd.log`，崩了、关了窗口，事后还能把文件捞出来看。排查问题不用截图，点一下「导出诊断包」，把 zip 发出来就能定位。
 
@@ -192,9 +203,31 @@ pwsh tools\Test-Deploy.ps1 -Keep
 pwsh tools\Pack-Release.ps1
 ```
 
+### 一条命令发版
+
+以前是手敲五六条命令，漏一步就出事：v3.5 那次源码改了、exe 忘了同步到 `deploy\payload`，包发出去了才发现装出来还是旧界面。现在顺序固定在 `tools\Release.ps1` 里，任何一步失败就停：
+
+```powershell
+pwsh tools\Release.ps1 -Bump                      # 版本 +1，全流程发版
+pwsh tools\Release.ps1                            # 按当前 VERSION 发版
+pwsh tools\Release.ps1 -DryRun                    # 只打印要执行的命令
+pwsh tools\Release.ps1 -NoGit -SkipUpload         # 只编译打包，本地验证
+```
+
+八步，每步都有断言：
+
+1. **预检**：`VERSION`、tag 是否已存在、`dotnet8`、`gh` 登录；
+2. **编译**：`publish -t:Rebuild`（增量编译不会重算程序集版本，这步偷不得）；
+3. **同步**：产物 → 运行目录 → `deploy\payload\hub`，三份 **SHA256 必须一致**；exe 被占用（控制中心没关）直接报错，不给「跳过后发出旧 exe」的机会；
+4. **自检**：跑 `--layout 1` / `--layout 1.5`（任一页溢出即失败）、`--hb`、`--update-selftest`，顺带核对 exe 里的版本号确实是新版本；
+5. **提交**：README 徽章对齐 → `git add/commit` → 打 tag → `push --follow-tags`（失败重试 4 次）；
+6. **打包**：调 `Pack-Release.ps1`，然后**打开 zip 校验**：里面那个 exe 的 SHA256 必须等于刚编译的、`VERSION` 必须是新版本；
+7. **部署自检**：`Test-Deploy.ps1` 13 项全绿才继续；
+8. **发布**：`gh release create`（已存在则 `upload --clobber` 覆盖），最后核对远端资产的字节数与本地一致。
+
 ### 版本号只有一处
 
-`VERSION` 文件是唯一来源：`3.5.0`。
+`VERSION` 文件是唯一来源：`3.7.0`。
 
 - 编译时 MSBuild 把它注入程序集（AssemblyVersion / FileVersion / InformationalVersion），控制中心侧栏与「关于」页显示的版本就是它；
 - 打包脚本读它决定 zip 名与内部目录名，并同步改 README 徽章；
@@ -217,6 +250,7 @@ pwsh tools\Pack-Release.ps1
 .\hub\LX04Center\LX04Center.exe --paths paths.txt      # 路径解析结果与来源
 .\hub\LX04Center\LX04Center.exe --netcheck net.txt     # device / reverse / forward / 端口
 .\hub\LX04Center\LX04Center.exe --layout ui.txt 1.75   # 按 175% 缩放做版式自检，[!] 为越界
+.\hub\LX04Center\LX04Center.exe --hb hb.txt           # 各桥接心跳年龄与四态判定
 .\hub\LX04Center\LX04Center.exe --shot a.png 3         # 截第 4 页，用于文档
 .\hub\LX04Center\LX04Center.exe --update up.txt        # 检查更新（比对 GitHub 最新 Release）
 .\hub\LX04Center\LX04Center.exe --update-selftest t.txt # 忽略版本功能的离线自检（不联网）
@@ -256,7 +290,8 @@ pwsh tools\Test-RepoPaths.ps1
 ├─ pet/                      # AI 桌面伴侣（Model Muses 立绘 + 双平台额度）
 ├─ voice/                    # 大肥鱼语音闸门
 ├─ wallpaper/                # 壁纸工坊
-├─ tools/                    # 打包 / 部署自检 / 路径守卫
+├─ tools/                    # 一条命令发版 / 打包 / 部署自检 / 路径守卫
+├─ lx04_hb.py                # 桥接心跳模块（六个桥接共用）
 └─ docs/screenshots/         # 效果图
 ```
 
@@ -304,6 +339,7 @@ pwsh tools\Test-RepoPaths.ps1
 
 ## 版本说明
 
+- **v3.7**：桥接加**心跳**——六个 Python 桥接主循环各写一个时间戳，控制中心据此把「进程在」细分成 运行中 / 启动中 / 无响应 / 已停止，顶部胶囊同步提示「N 个桥接无响应」，卡死不用再靠猜；新增 `tools\Release.ps1`，把编译 → 三份 exe 同源校验 → 自检 → 提交打 tag → 打包（含 zip 内 exe 校验）→ 部署自检 → 上传 Release 串成一条命令，失败即停。附带 `--hb` 命令行自检，关于页「关于」信息与版式微调（三档缩放下均为单屏、无滚动条）。
 - **v3.6**：关于页做成「自检与更新」四卡：版式 / 链路 / 路径三项自检一次跑完并排显示，不用开终端；检查更新的结论也落到卡片里，真有新版本时才出现「忽略此版本 vX.Y」，点过写进 `config.json`、重启不再提，可随时取消忽略。
 - **v3.5**：控制中心迁至 **.NET 8**（LTS 长支持版本，单文件 exe 671 KB；安装器预检同步改判 8+）；版本号收敛到 `VERSION` 一处（编译注入程序集、打包命名、README 徽章同源）；控制中心内置「检查更新」；日志落盘到 `%LOCALAPPDATA%\LX04Center\logs` 并可一键导出诊断包；新增 `AURA-Uninstall.cmd`（五步逐项询问，默认不动项目目录与已装 APK）。
 - **v3.4**：控制中心与部署包版本号统一（旧包叫 v2.3，容易和控制中心的 3.x 对不上）。本版包含「关于」页、按钮去重与隧道状态误报修复、DPI 自适应、安装器重写（干跑 / 开关 / 清单校验 / 自定义路径）。
