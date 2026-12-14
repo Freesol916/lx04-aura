@@ -22,7 +22,10 @@
 [CmdletBinding()]
 param(
     [string]$Version,
-    [string]$OutDir
+    [string]$OutDir,
+    # 只重算 deploy\payload\manifest.sha256 就退出：发版脚本要在 commit 之前先把清单刷新，
+    # 否则「先提交、后打包」会让清单永远落后一个 commit，工作区永远脏
+    [switch]$ManifestOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,7 +40,27 @@ if (-not $Version) {
 }
 $Version = $Version.TrimStart('v', 'V')
 
-# 0) README 版本徽章跟着 VERSION 走
+# 0) payload 校验清单（APK + 控制中心），安装器会逐条比对
+function Write-PayloadManifest {
+    $lines = @()
+    Get-ChildItem -LiteralPath $payload -Recurse -File |
+        Where-Object { $_.Name -ne 'manifest.sha256' } |
+        Sort-Object FullName |
+        ForEach-Object {
+            $rel = $_.FullName.Substring($payload.Length + 1).Replace('\', '/')
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $lines += ($hash + ' *' + $rel)
+        }
+    $manifest = Join-Path $payload 'manifest.sha256'
+    [IO.File]::WriteAllLines($manifest, $lines, [Text.UTF8Encoding]::new($false))
+    return $lines.Count
+}
+
+$manifestCount = Write-PayloadManifest
+Write-Host ("清单：" + $manifestCount + " 个文件 → deploy\payload\manifest.sha256") -ForegroundColor Green
+if ($ManifestOnly) { Write-Host '只更新清单，已退出（-ManifestOnly）' -ForegroundColor Gray; return }
+
+# 0.5) README 版本徽章跟着 VERSION 走
 try {
     $readme = Join-Path $root 'README.md'
     if (Test-Path -LiteralPath $readme) {
@@ -50,19 +73,7 @@ try {
     }
 } catch { Write-Host ('[!] README 徽章没更新：' + $_.Exception.Message) -ForegroundColor Yellow }
 
-# 1) payload 校验清单（APK + 控制中心），安装器会逐条比对
-$lines = @()
-Get-ChildItem -LiteralPath $payload -Recurse -File |
-    Where-Object { $_.Name -ne 'manifest.sha256' } |
-    Sort-Object FullName |
-    ForEach-Object {
-        $rel = $_.FullName.Substring($payload.Length + 1).Replace('\', '/')
-        $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-        $lines += ($hash + ' *' + $rel)
-    }
-$manifest = Join-Path $payload 'manifest.sha256'
-[IO.File]::WriteAllLines($manifest, $lines, [Text.UTF8Encoding]::new($false))
-Write-Host ("清单：" + $lines.Count + " 个文件 → deploy\payload\manifest.sha256") -ForegroundColor Green
+# 1) payload 校验清单已在 0) 里写过，这里不再重复
 
 # 2) 取 git 跟踪清单，排除不该进包的东西
 # core.quotePath=false：否则中文文件名会被转义成 \345\274\200 这种八进制串，按路径找不到文件

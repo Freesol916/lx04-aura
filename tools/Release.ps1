@@ -190,6 +190,9 @@ if (-not $DryRun) {
 # ---------------- 5. 提交 + tag + push ----------------
 if (-not $NoGit) {
     Step '5/8 提交并打 tag'
+    # 清单必须在 commit 之前刷新：它记录的是 payload 里每个文件的 SHA256，
+    # 而 payload 里的 exe 刚被第 3 步覆盖过。放到打包时再写，工作区就会永远脏一个 commit。
+    Invoke-Cmd 'pwsh' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Pack-Release.ps1'), '-ManifestOnly') '刷新 manifest' | Out-Null
     # README 徽章提前对齐，避免 Pack 改完变脏工作区
     $readme = Join-Path $root 'README.md'
     if (Test-Path -LiteralPath $readme) {
