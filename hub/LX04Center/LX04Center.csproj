@@ -10,10 +10,21 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.0.0</Version>
+    <Product>LX04 控制中心</Product>
+    <Company>Freesol916</Company>
+    <Copyright>MIT · xiaoai-lx04-diy contributors</Copyright>
+  </PropertyGroup>
+
+  <!-- 版本号只有一个来源：仓库根的 VERSION 文件。
+       以前散在 Program.cs 的字符串、README 徽章、打包脚本参数三处，改一次漏两处。 -->
+  <PropertyGroup>
+    <RepoVersion>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\..\..\VERSION').Trim())</RepoVersion>
+    <Version>$(RepoVersion)</Version>
+    <AssemblyVersion>$(RepoVersion)</AssemblyVersion>
+    <FileVersion>$(RepoVersion)</FileVersion>
+    <InformationalVersion>$(RepoVersion)</InformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Management" Version="7.0.0" />
   </ItemGroup>
 </Project>
-

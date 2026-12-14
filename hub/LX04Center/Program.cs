@@ -887,8 +887,7 @@ namespace LX04Center
                 side.Controls.Add(n);
             }
 
-            string buildTag = "v3.4";
-            try { buildTag = "v3.4 · " + System.IO.File.GetLastWriteTime(Application.ExecutablePath).ToString("MM-dd HH:mm"); } catch { }
+            string buildTag = BuildTagShort();
             var ver = new Label { Text = buildTag, ForeColor = Color.FromArgb(78, 86, 104), BackColor = Pal.Side, AutoSize = true, Font = Ui.F("Consolas", 7.5f) };
             ver.Location = new Point(Ui.P(14), side.Height - Ui.P(26));
             side.Controls.Add(ver);
@@ -1164,18 +1163,19 @@ namespace LX04Center
 
             // 运行环境：全部取本机真实值，不写死
             y = Section(pg, pad, y, "运行环境");
-            var env = new InfoBox { Location = new Point(pad, y), Size = new Size(cw, Ui.P(20 + 9 * 17)) };
+            var env = new InfoBox { Location = new Point(pad, y), Size = new Size(cw, Ui.P(20 + 10 * 17)) };
             env.Lines.AddRange(new[]
             {
                 "版本      " + BuildTag(),
-                "运行时    .NET 7 · win-x64 · 单文件",
+                "运行时    .NET " + Environment.Version.ToString(2) + " · win-x64 · 自包含单文件",
                 "程序      " + Application.ExecutablePath,
                 "配置      " + Paths.ConfigFile,
                 "项目      " + Paths.DiyRoot,
                 "adb       " + Paths.Adb,
                 "设备      " + Core.SERIAL,
+                "日志      " + LogDir,
                 "仓库      github.com/Freesol916/lx04-aura（MIT）",
-                "命令行    --layout 版式自检 / --netcheck 链路自检 / --shot 截图"
+                "命令行    --layout 版式自检 / --netcheck 链路自检 / --shot 截图 / --diag 诊断包"
             });
             pg.Controls.Add(env);
             y += env.Height + Ui.P(SEC);
@@ -1186,6 +1186,7 @@ namespace LX04Center
                 Btn("GitHub 主页", Pal.Accent, Color.White, () => OpenUrl(HOME, "GitHub 主页")),
                 Btn("项目仓库", Pal.Btn, Pal.Text, () => OpenUrl(REPO, "项目仓库")),
                 Btn("下载部署包", Pal.Btn, Pal.Text, () => OpenUrl(REL, "Releases 页"), true),
+                Btn("检查更新", Pal.Btn, Pal.Text, () => RunOp("检查更新", () => Core.CheckUpdate()), true),
                 Btn("复制版本信息", Pal.Btn, Pal.Text, () =>
                 {
                     try
@@ -1213,11 +1214,19 @@ namespace LX04Center
             pg.AutoScrollMinSize = new Size(0, thanks.Bottom + Ui.P(GAP));
         }
 
-        /// <summary>版本号 + 编译时间，来自 exe 落盘时间；side 栏和关于页共用一处口径。</summary>
+        /// <summary>版本号只有一个来源：仓库根 VERSION → 编译时注入程序集 → 这里读；后面跟 exe 落盘时间。</summary>
         private static string BuildTag()
         {
-            string ver = "v3.4";
+            string ver = "v" + Core.AppVersion;
             try { return ver + "  ·  " + System.IO.File.GetLastWriteTime(Application.ExecutablePath).ToString("yyyy-MM-dd HH:mm") + " 构建"; }
+            catch { return ver; }
+        }
+
+        /// <summary>侧栏那行短版本：v3.5.0 · 12-15 01:52</summary>
+        private static string BuildTagShort()
+        {
+            string ver = "v" + Core.AppVersion;
+            try { return ver + " · " + System.IO.File.GetLastWriteTime(Application.ExecutablePath).ToString("MM-dd HH:mm"); }
             catch { return ver; }
         }
 
@@ -1296,8 +1305,18 @@ namespace LX04Center
 
             var clr = Btn("清空", Pal.Btn, Pal.Muted, () => { logBox.Clear(); buffer.Clear(); if (miniLog != null) miniLog.Text = ""; }, false, 80);
             clr.Height = btnH;
-            clr.Location = new Point(pad, btnY);
-            pg.Controls.Add(clr);
+            var diag = Btn("导出诊断包", Pal.Btn, Pal.Text, () => RunOp("导出诊断包", () => Core.Diagnose()), true, 104);
+            var openLog = Btn("打开日志目录", Pal.Btn, Pal.Text, () =>
+            {
+                try
+                {
+                    Directory.CreateDirectory(LogDir);
+                    Process.Start("explorer.exe", LogDir);
+                    Log("日志目录：" + LogDir);
+                }
+                catch (Exception ex) { Log("✘ 打开日志目录失败：" + ex.Message); }
+            }, true, 110);
+            Row(pg, pad, btnY, pad + cw, btnH, clr, diag, openLog);
         }
 
         // ---------------- 语音控制 ----------------
@@ -1727,9 +1746,33 @@ namespace LX04Center
             }
         }
 
+        /// <summary>日志目录：%LOCALAPPDATA%\LX04Center\logs（按天分文件）。诊断包和「打开日志目录」都用它。</summary>
+        public static string LogDir => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LX04Center", "logs");
+
+        static readonly object LogFileLock = new object();
+
+        /// <summary>写一份到磁盘：内存里那份关掉就没了，出问题时远程也没法查。</summary>
+        static void AppendLogFile(string line)
+        {
+            try
+            {
+                lock (LogFileLock)
+                {
+                    Directory.CreateDirectory(LogDir);
+                    string f = Path.Combine(LogDir, "hub-" + DateTime.Now.ToString("yyyyMMdd") + ".log");
+                    var fi = new FileInfo(f);
+                    if (fi.Exists && fi.Length > 4 * 1024 * 1024) File.Move(f, f + ".1", true);   // 单文件封顶 4 MB
+                    File.AppendAllText(f, line + "\r\n", new System.Text.UTF8Encoding(false));
+                }
+            }
+            catch { }   // 日志写不进去也不能影响主流程
+        }
+
         private void Log(string msg)
         {
             string line = $"[{DateTime.Now:HH:mm:ss}] {msg}";
+            AppendLogFile(line);
             buffer.Add(line);
             if (buffer.Count > 400) buffer.RemoveRange(0, buffer.Count - 400);
             if (logBox != null && !logBox.IsDisposed) logBox.AppendText(line + "\r\n");
@@ -1890,6 +1933,9 @@ namespace LX04Center
 
     internal static class Program
     {
+        /// <summary>日志目录（MainForm 负责写，命令行 --diag 与关于页也要读，这里转一层）。</summary>
+        public static string LogDir => MainForm.LogDir;
+
         [STAThread]
         static void Main(string[] args)
         {
@@ -2029,6 +2075,30 @@ namespace LX04Center
                     lines.AddRange(Paths.Notes);
                 }
                 catch (Exception ex) { lines.Add("EX " + ex); }
+                System.IO.File.WriteAllLines(args[1], lines, new System.Text.UTF8Encoding(false));
+                return;
+            }
+
+            if (args.Length >= 2 && args[0] == "--update")
+            {
+                // 检查更新自检：把比对结果写到指定文件
+                var lines = new List<string>();
+                try { lines.AddRange(Core.CheckUpdate()); }
+                catch (Exception ex) { lines.Add("EX " + ex.Message); }
+                System.IO.File.WriteAllLines(args[1], lines, new System.Text.UTF8Encoding(false));
+                return;
+            }
+
+            if (args.Length >= 2 && args[0] == "--diag")
+            {
+                // 命令行导出诊断包：把结果同时写到指定文件，便于远程排查
+                var lines = new List<string>();
+                try
+                {
+                    lines.Add("version=" + Core.AppVersion);
+                    lines.AddRange(Core.Diagnose());
+                }
+                catch (Exception ex) { lines.Add("EX " + ex.Message); }
                 System.IO.File.WriteAllLines(args[1], lines, new System.Text.UTF8Encoding(false));
                 return;
             }

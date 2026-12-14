@@ -99,6 +99,19 @@ try {
     } else {
         Check '控制中心 exe 存在' $false $hubExe
     }
+
+    # 5) 卸载脚本：在位、干跑能走完五步、干跑不动真实文件
+    $unCmd = Join-Path $top.FullName 'AURA-Uninstall.cmd'
+    $unPs1 = Join-Path $top.FullName 'deploy\Uninstall-AURA.ps1'
+    Check '解压后卸载入口在位' ((Test-Path -LiteralPath $unCmd) -and (Test-Path -LiteralPath $unPs1))
+    if (Test-Path -LiteralPath $unPs1) {
+        $unOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $unPs1 -DryRun -Yes -KeepProject -KeepApks -KeepTunnel 2>&1 | Out-String
+        $unCode = $LASTEXITCODE
+        Check '卸载干跑退出码为 0' ($unCode -eq 0) ("exit=" + $unCode)
+        $steps = ([regex]::Matches($unOut, '\[\d/5\]')).Count
+        Check '卸载干跑列出五步' ($steps -ge 5) ("步骤=" + $steps)
+        Check '卸载干跑没动项目目录' (Test-Path -LiteralPath (Join-Path $top.FullName 'AURA-Install.cmd')) ''
+    }
 }
 finally {
     $env:APPDATA = $saved

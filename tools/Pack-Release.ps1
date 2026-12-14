@@ -1,24 +1,27 @@
 ﻿<#
 .SYNOPSIS
-    打包 AURA 一键部署包（v2.4+）：生成 payload 校验清单 → 按 git 跟踪文件打 zip → 打印摘要。
+    打包 AURA 一键部署包：生成 payload 校验清单 → 按 git 跟踪文件打 zip → 打印摘要。
 
 .DESCRIPTION
     只打仓库里被 git 跟踪的文件（外加刚生成的 manifest），因此不会混入 __pycache__、
     .runtime、截图临时文件。zip 内部统一一层前缀 AURA-LX04-v<版本>\，
     用户解压到任意目录（含空格、中文）都能直接跑 deploy\Install-AURA.ps1。
 
+    版本号唯一来源是仓库根的 VERSION 文件；README 里的版本徽章会顺手改成同一个值，
+    不再需要手动同步第二处。
+
 .PARAMETER Version
-    版本号，决定 zip 名与内部目录名。
+    覆盖 VERSION 文件里的版本号（一般不用传）。
 
 .PARAMETER OutDir
     输出目录，默认项目主目录。
 
 .EXAMPLE
-    pwsh -NoProfile -File .\tools\Pack-Release.ps1 -Version 2.4
+    pwsh -NoProfile -File .\tools\Pack-Release.ps1
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = '2.4',
+    [string]$Version,
     [string]$OutDir
 )
 
@@ -27,6 +30,25 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $payload = Join-Path $root 'deploy\payload'
 if (-not (Test-Path -LiteralPath $payload)) { throw "找不到 $payload" }
 if (-not $OutDir) { $OutDir = Split-Path $root -Parent }
+if (-not $Version) {
+    $verFile = Join-Path $root 'VERSION'
+    if (-not (Test-Path -LiteralPath $verFile)) { throw '仓库根缺少 VERSION 文件（版本号唯一来源）' }
+    $Version = (Get-Content -LiteralPath $verFile -Raw).Trim()
+}
+$Version = $Version.TrimStart('v', 'V')
+
+# 0) README 版本徽章跟着 VERSION 走
+try {
+    $readme = Join-Path $root 'README.md'
+    if (Test-Path -LiteralPath $readme) {
+        $text = [IO.File]::ReadAllText($readme)
+        $new = [regex]::Replace($text, 'version-v[0-9]+(\.[0-9]+)*', 'version-v' + $Version)
+        if ($new -ne $text) {
+            [IO.File]::WriteAllText($readme, $new, [Text.UTF8Encoding]::new($false))
+            Write-Host ("README 徽章 → v" + $Version) -ForegroundColor Green
+        }
+    }
+} catch { Write-Host ('[!] README 徽章没更新：' + $_.Exception.Message) -ForegroundColor Yellow }
 
 # 1) payload 校验清单（APK + 控制中心），安装器会逐条比对
 $lines = @()

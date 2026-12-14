@@ -1,7 +1,7 @@
 # AURA · 小爱触屏音箱 LX04 桌面副屏
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v3.4-2563eb?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v3.5-2563eb?style=flat-square">
   <img alt="android" src="https://img.shields.io/badge/Android-8.1_·_ARMv7-374151?style=flat-square">
   <img alt="device" src="https://img.shields.io/badge/LX04-800×480-0891b2?style=flat-square">
   <img alt="apk" src="https://img.shields.io/badge/APK-94_KB-7c3aed?style=flat-square">
@@ -42,10 +42,12 @@
 - **总览**：四张状态卡（设备链路 / 桥接隧道 / 仪表盘服务 / SSH 通道）＋一键重连、SSH 终端、打开网页、一键收尾；下面直接给出 reverse、forward、连接数、PID 的实测值。
 - **连接**：链路诊断在上、主操作居中（重建隧道 / 断开桥接）、服务维护在下（重启 ADB / DroidDeck / 设备端 App）；连不上时按页面提示的顺序试即可。
 - **后台组件**：七个桥接的脸色一眼看完（运行中 / 已停止 / 按需），启动全部、停止全部、重启选中、打开控台，列表高度按实际组件数算。
-- **运行日志**：全量日志成卡片，清空只清屏不删文件。
+- **运行日志**：全量日志成卡片，清空只清屏不删文件；「导出诊断包」把日志、路径、链路探测、环境、配置打成一个 zip；「打开日志目录」直达 `%LOCALAPPDATA%\LX04Center\logs`（按天分文件，单文件超 4 MB 自动换卷）。
 - **语音控制**：三张语音卡＋启停按钮＋口令速查表，勾选式开关（任务播报）。
 - **日程编辑**：左列日程、右列编辑，增删改都走确认，改完立刻同步到音箱立牌。
-- **关于**：运行环境（exe / 配置 / adb / 序列号）＋ GitHub 主页、仓库、Releases 三个入口＋复制版本信息。
+- **关于**：运行环境（exe / 配置 / adb / 序列号 / 日志目录 / 命令行）＋ GitHub 主页、项目仓库、下载部署包、检查更新、复制版本信息五个入口。
+
+日志从第一次点击起就同时写内存列表和磁盘文件 `hub-yyyyMMdd.log`，崩了、关了窗口，事后还能把文件捞出来看。排查问题不用截图，点一下「导出诊断包」，把 zip 发出来就能定位。
 
 每个按钮都有真实动作与失败提示：SSH 终端先校验私钥与设备在线，打开网页先校验 18191 在监听，打开控台会回执行结果；同一个动作全应用只保留一处，不做「点了没反应」的装饰按钮。
 
@@ -108,7 +110,7 @@
 
 ### 装法 A：下载部署包（推荐）
 
-到 [Releases](https://github.com/Freesol916/lx04-aura/releases/latest) 下 `AURA-LX04-v3.4.zip`，**解压到哪都行**——E 盘、移动硬盘、带空格和中文的目录都试过，然后双击 `AURA-Install.cmd`。
+到 [Releases](https://github.com/Freesol916/lx04-aura/releases/latest) 下 `AURA-LX04-v3.5.zip`，**解压到哪都行**——E 盘、移动硬盘、带空格和中文的目录都试过，然后双击 `AURA-Install.cmd`。
 
 ### 装法 B：clone 源码
 
@@ -135,6 +137,22 @@ cd lx04-aura
 | `-Adb <路径>` | 指定 adb.exe |
 
 安装器会先做一轮预检（PowerShell / adb / Python / .NET 运行时 / 部署包完整性），缺硬依赖直接停下来说清楚缺什么，不会装到一半才报错。
+
+### 卸载
+
+双击根目录的 `AURA-Uninstall.cmd`（或 `pwsh deploy\Uninstall-AURA.ps1`），五步逐项问你，每一步都能单独保留：
+
+| 步骤 | 做什么 | 默认 |
+| --- | --- | --- |
+| 1 | 停掉本目录下的控制中心与桥接进程（只动 exe 路径落在项目里的，别人的不碰） | 停 |
+| 2 | 收回 adb 隧道（reverse 18191/18192、forward 2222） | 收 |
+| 3 | 删桌面 / 开始菜单里指向本项目的快捷方式（读 `.lnk` 的目标与参数，命中项目路径才删） | 删 |
+| 4 | 删 `%APPDATA%\LX04Center` 配置与日志（仅当 `diyDir` 就是本项目时） | **问** |
+| 5 | 卸 8 个 `io.lx04.*` 应用（`com.lx04deck.app` 等非本项目的不动） | **问** |
+
+可选开关：`-KeepProject` 保留项目目录、`-KeepApks` 保留已装 APK、`-KeepConfig` 保留配置、`-KeepShortcuts` 保留快捷方式、`-KeepTunnel` 保留隧道、`-Yes` 全部按默认不问、`-DryRun` 只打印不执行。
+
+**删除项目目录是最后一步且最保守**：路径短于 10 个字符、目录里没有 `deploy\Install-AURA.ps1`、或从 pod 目录往上找不到 `hub\LX04Center` 三者任一成立，就拒绝删除并告诉你为什么。
 
 ### 自定义路径与换机器
 
@@ -164,11 +182,19 @@ cd lx04-aura
 pwsh tools\Test-Deploy.ps1 -Keep
 ```
 
-重新打包：
+重新打包（版本号从仓库根的 `VERSION` 读，README 徽章会自动改成同一个值）：
 
 ```powershell
-pwsh tools\Pack-Release.ps1 -Version 3.4
+pwsh tools\Pack-Release.ps1
 ```
+
+### 版本号只有一处
+
+`VERSION` 文件是唯一来源：`3.5.0`。
+
+- 编译时 MSBuild 把它注入程序集（AssemblyVersion / FileVersion / InformationalVersion），控制中心侧栏与「关于」页显示的版本就是它；
+- 打包脚本读它决定 zip 名与内部目录名，并同步改 README 徽章；
+- 发行前只改一个文件、提一个 commit，不会出现「侧栏 3.4、README 3.5、包名 v3.3」这种三处不一致。
 
 ---
 
@@ -188,6 +214,8 @@ pwsh tools\Pack-Release.ps1 -Version 3.4
 .\hub\LX04Center\LX04Center.exe --netcheck net.txt     # device / reverse / forward / 端口
 .\hub\LX04Center\LX04Center.exe --layout ui.txt 1.75   # 按 175% 缩放做版式自检，[!] 为越界
 .\hub\LX04Center\LX04Center.exe --shot a.png 3         # 截第 4 页，用于文档
+.\hub\LX04Center\LX04Center.exe --update up.txt        # 检查更新（比对 GitHub 最新 Release）
+.\hub\LX04Center\LX04Center.exe --diag diag.txt        # 生成诊断包并打印路径
 ```
 
 改完路径相关代码顺手跑一遍守卫：
@@ -205,8 +233,11 @@ pwsh tools\Test-RepoPaths.ps1
 ```
 .
 ├─ AURA-Install.cmd          # 一键部署入口（双击即可）
+├─ AURA-Uninstall.cmd        # 卸载入口（逐项询问保留什么）
+├─ VERSION                   # 版本号唯一来源（编译注入 + 打包命名 + README 徽章）
 ├─ deploy/
 │  ├─ Install-AURA.ps1       # 双端部署脚本（预检 + adb 安装 + 配置 + 快捷方式）
+│  ├─ Uninstall-AURA.ps1     # 卸载脚本（进程 / 隧道 / 快捷方式 / 配置 / APK）
 │  └─ payload/
 │     ├─ apk/                # 8 个音箱端 APK
 │     ├─ hub/                # 控制中心 exe 与图标
@@ -268,6 +299,7 @@ pwsh tools\Test-RepoPaths.ps1
 
 ## 版本说明
 
+- **v3.5**：版本号收敛到 `VERSION` 一处（编译注入程序集、打包命名、README 徽章同源）；控制中心内置「检查更新」；日志落盘到 `%LOCALAPPDATA%\LX04Center\logs` 并可一键导出诊断包；新增 `AURA-Uninstall.cmd`（五步逐项询问，默认不动项目目录与已装 APK）。
 - **v3.4**：控制中心与部署包版本号统一（旧包叫 v2.3，容易和控制中心的 3.x 对不上）。本版包含「关于」页、按钮去重与隧道状态误报修复、DPI 自适应、安装器重写（干跑 / 开关 / 清单校验 / 自定义路径）。
 - 部署包从 v3.4 起带 `manifest.sha256`，旧包没有这个文件时安装器会跳过校验并提示。
 
@@ -275,11 +307,11 @@ pwsh tools\Test-RepoPaths.ps1
 
 ## 路线图
 
+- [ ] 控制中心迁到 .NET 8（长支持版本；本机网络下载 SDK 受限，代码已备好版本注入，切框架只改一行）
 - [ ] 歌词页双语对照（原文 + 翻译行）
 - [ ] 控制中心跟随当前专辑色温整体换肤
 - [ ] 壁纸工坊支持视频壁纸的硬件解码回退
 - [ ] 一键部署支持 macOS / Linux 主机侧（bridge 已跳平台，差脚本）
-- [ ] 控制中心内置「检查更新」（对比 Release 版本号）
 
 ---
 

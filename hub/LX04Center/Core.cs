@@ -736,5 +736,183 @@ namespace LX04Center
             items.RemoveAll(x => x.Done);
             return WriteTodos(items);
         }
+
+        // ---------------- 版本 / 更新 ----------------
+
+        /// <summary>版本号唯一来源是仓库根的 VERSION（编译时注入程序集），这里只读程序集。</summary>
+        public static string AppVersion
+        {
+            get
+            {
+                try
+                {
+                    var v = typeof(Core).Assembly.GetName().Version;
+                    return v == null ? "0.0.0" : $"{v.Major}.{v.Minor}.{v.Build}";
+                }
+                catch { return "0.0.0"; }
+            }
+        }
+
+        const string REPO_API = "https://api.github.com/repos/Freesol916/lx04-aura/releases/latest";
+        public const string RELEASES_PAGE = "https://github.com/Freesol916/lx04-aura/releases/latest";
+
+        /// <summary>拉 GitHub 最新 Release 比对版本号；网络不通就说清楚，不假装成功。</summary>
+        public static List<string> CheckUpdate()
+        {
+            var log = new List<string> { "当前版本：v" + AppVersion };
+            try
+            {
+                using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(8) })
+                {
+                    http.DefaultRequestHeaders.UserAgent.ParseAdd("LX04Center/" + AppVersion);
+                    http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+                    var text = http.GetStringAsync(REPO_API).GetAwaiter().GetResult();
+                    var node = System.Text.Json.Nodes.JsonNode.Parse(text) as System.Text.Json.Nodes.JsonObject;
+                    var tag = node?["tag_name"]?.GetValue<string>() ?? "";
+                    var url = node?["html_url"]?.GetValue<string>() ?? RELEASES_PAGE;
+                    var name = node?["name"]?.GetValue<string>() ?? tag;
+                    if (string.IsNullOrWhiteSpace(tag)) { log.Add("✘ 返回里没有 tag_name，先手动去 Releases 看"); return log; }
+
+                    log.Add("远端最新：" + name.Trim() + "（" + tag + "）");
+                    if (CompareVersion(tag, AppVersion) > 0)
+                    {
+                        log.Add("✔ 有新版本可用 → 点「下载部署包」打开 " + url);
+                        log.Add("  升级方式：下载 zip 解压覆盖到项目目录，或直接跑新包里的 AURA-Install.cmd");
+                    }
+                    else
+                    {
+                        log.Add("✔ 已是最新，不用折腾");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Add("✘ 检查更新失败：" + ex.Message);
+                log.Add("  网络或代理问题，也可以直接打开 " + RELEASES_PAGE);
+            }
+            return log;
+        }
+
+        /// <summary>比较 "v3.5.0" 与 "3.4" 这种版本串，远端更大返回正数。</summary>
+        static int CompareVersion(string a, string b)
+        {
+            int[] Parse(string s)
+            {
+                s = (s ?? "").Trim().TrimStart('v', 'V');
+                var parts = s.Split('-', '+')[0].Split('.');
+                var nums = new int[3];
+                for (int i = 0; i < 3 && i < parts.Length; i++) int.TryParse(parts[i], out nums[i]);
+                return nums;
+            }
+            var x = Parse(a); var y = Parse(b);
+            for (int i = 0; i < 3; i++) if (x[i] != y[i]) return x[i].CompareTo(y[i]);
+            return 0;
+        }
+
+        // ---------------- 诊断包 ----------------
+
+        /// <summary>把日志、路径解析、链路探测、环境信息打成一个 zip，出问题直接发这个文件。</summary>
+        public static List<string> Diagnose()
+        {
+            var log = new List<string>();
+            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            string outDir = Paths.ProjectDir;
+            string zip = Path.Combine(outDir, "LX04-diagnose-" + stamp + ".zip");
+            string tmp = Path.Combine(Path.GetTempPath(), "LX04-diagnose-" + stamp);
+            try
+            {
+                Directory.CreateDirectory(tmp);
+
+                // 1) 日志
+                try
+                {
+                    var logDir = Program.LogDir;
+                    if (Directory.Exists(logDir))
+                    {
+                        int n = 0;
+                        foreach (var f in Directory.GetFiles(logDir, "*.log").OrderByDescending(f => f).Take(5))
+                        { File.Copy(f, Path.Combine(tmp, Path.GetFileName(f)), true); n++; }
+                        log.Add("日志：" + n + " 个文件");
+                    }
+                    else log.Add("日志：目录还不存在（本次运行尚未写盘）");
+                }
+                catch (Exception ex) { log.Add("日志收集失败：" + ex.Message); }
+
+                // 2) 路径解析
+                File.WriteAllLines(Path.Combine(tmp, "paths.txt"), new[]
+                {
+                    "version=" + AppVersion,
+                    "ready=" + Paths.DiyReady,
+                    "diyRoot=" + Paths.DiyRoot,
+                    "projectDir=" + Paths.ProjectDir,
+                    "adb=" + Paths.Adb,
+                    "droidDeck=" + Paths.DroidDeckDir,
+                    "supervisor=" + Paths.SupDir,
+                    "serial=" + Paths.Serial,
+                    "config=" + Paths.ConfigFile,
+                    "exe=" + Application.ExecutablePath,
+                    "--- 说明 ---"
+                }.Concat(Paths.Notes), new System.Text.UTF8Encoding(false));
+                log.Add("路径解析：paths.txt");
+
+                // 3) 链路探测（含 adb 命令行原始输出，便于和界面结果对照）
+                var net = new List<string>();
+                net.Add("deviceOnline=" + DeviceOnline());
+                net.Add("reverseList=" + ReverseList().Replace("\n", " | "));
+                net.Add("hasReverse=" + HasReverse);
+                net.Add("hasSshForward=" + HasSshForward);
+                net.Add("listen" + DD_PORT + "=" + PortListening(DD_PORT));
+                net.Add("established" + DD_PORT + "=" + EstablishedTo(DD_PORT));
+                net.Add("");
+                net.Add("--- adb reverse --list ---");
+                net.Add(Adb("reverse --list").Trim());
+                net.Add("--- adb forward --list ---");
+                net.Add(Adb("forward --list").Trim());
+                File.WriteAllLines(Path.Combine(tmp, "netcheck.txt"), net, new System.Text.UTF8Encoding(false));
+                log.Add("链路探测：netcheck.txt");
+
+                // 4) 环境
+                var env = new List<string>
+                {
+                    "version=" + AppVersion,
+                    "os=" + Environment.OSVersion,
+                    "clr=" + Environment.Version,
+                    "64bit=" + Environment.Is64BitProcess,
+                    "dpi=" + (Application.ExecutablePath.Length > 0 ? "见界面" : "-"),
+                    "configExists=" + File.Exists(Paths.ConfigFile)
+                };
+                try
+                {
+                    var rt = Run("dotnet", "--list-runtimes", 6000);
+                    env.Add("--- dotnet --list-runtimes ---");
+                    env.Add(rt.output.Trim());
+                }
+                catch { }
+                File.WriteAllLines(Path.Combine(tmp, "env.txt"), env, new System.Text.UTF8Encoding(false));
+                log.Add("环境：env.txt");
+
+                // 5) 配置副本（含路径与序列号，不含任何密钥）
+                try
+                {
+                    if (File.Exists(Paths.ConfigFile))
+                        File.Copy(Paths.ConfigFile, Path.Combine(tmp, "config.json"), true);
+                }
+                catch { }
+
+                if (File.Exists(zip)) File.Delete(zip);
+                System.IO.Compression.ZipFile.CreateFromDirectory(tmp, zip);
+                log.Add("✔ 已生成：" + zip);
+                log.Add("  直接把这个 zip 发出去，里面没有密钥，只有路径与状态。");
+            }
+            catch (Exception ex)
+            {
+                log.Add("✘ 导出失败：" + ex.Message);
+            }
+            finally
+            {
+                try { Directory.Delete(tmp, true); } catch { }
+            }
+            return log;
+        }
     }
 }

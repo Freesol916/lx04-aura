@@ -359,6 +359,8 @@ if ($warns.Count -gt 0) {
     Write-Host '  需要注意：' -ForegroundColor Yellow
     foreach ($w in $warns) { Write-Host ('   - ' + $w) -ForegroundColor Yellow }
 }
+Write-Host ''
+Write-Host '  想卸载：双击同目录的 AURA-Uninstall.cmd（会逐项询问是否保留项目目录与已装 APK）。' -ForegroundColor DarkGray
 if ($fails.Count -gt 0) {
     Write-Host ''
     Write-Host '  硬依赖缺失，请先解决：' -ForegroundColor Red
