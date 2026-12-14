@@ -79,10 +79,10 @@ namespace LX04Center
 
         public static string ReverseList()
         {
-            bool spoke;
-            var text = FastScan.AdbHost("host:reverse:list-forward:" + SERIAL, ADB_PORT, out spoke);
-            if (spoke) return (text ?? "").Replace("\r", "").Trim();
-            return Adb("reverse --list").Replace("\r", "").Trim();
+            // reverse 列表要两步协议（先 transport 再 reverse:list-forward），拿不到再回退命令行
+            var text = FastScan.AdbReverseList(ADB_PORT, SERIAL);
+            if (text != null) return text.Replace("\r", "").Replace("(reverse) ", "").Trim();
+            return Adb("reverse --list").Replace("\r", "").Replace("(reverse) ", "").Trim();
         }
         public static bool HasReverse => ReverseList().Contains("tcp:" + DD_PORT);
 
@@ -116,9 +116,9 @@ namespace LX04Center
         {
             get
             {
-                bool spoke;
-                var text = FastScan.AdbHost("host:list-forward:" + SERIAL, ADB_PORT, out spoke);
-                if (spoke) return (text ?? "").Contains(":" + SSH_PORT);
+                // host:list-forward 是全局表，按序列号过滤；旧写法 host:list-forward:<serial> 会被 adb 判成 unknown service
+                var text = FastScan.AdbForwardList(ADB_PORT, SERIAL);
+                if (text != null) return text.Contains(":" + SSH_PORT);
                 return Run(ADB, $"-P {ADB_PORT} -s {SERIAL} forward --list").output.Contains(":" + SSH_PORT);
             }
         }
@@ -228,17 +228,28 @@ namespace LX04Center
             return log;
         }
 
-        public static void OpenSsh()
+        /// <summary>建好 SSH 前向隧道并弹出 SSH 窗口；返回 null 表示成功，否则返回失败原因。</summary>
+        public static string OpenSsh()
         {
-            Run(ADB, $"-P {ADB_PORT} -s {SERIAL} forward tcp:{SSH_PORT} tcp:2222", 8000);
+            if (!System.IO.File.Exists(SSH_KEY)) return "✘ 找不到私钥 " + SSH_KEY;
+            if (!DeviceOnline()) return "✘ 设备不在线，先在总览点「一键重连」";
+            var r = Run(ADB, $"-P {ADB_PORT} -s {SERIAL} forward tcp:{SSH_PORT} tcp:2222", 8000);
+            if (r.code != 0) return "✘ SSH 隧道建立失败：" + r.output.Trim();
             Process.Start(new ProcessStartInfo("cmd.exe",
                 $"/c start \"LX04 SSH\" ssh -i \"{SSH_KEY}\" -p {SSH_PORT} -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL root@127.0.0.1")
             { UseShellExecute = true });
+            return null;
         }
 
-        public static void OpenDeckOnDevice()
+        /// <summary>在音箱上拉起快捷控台；返回执行结果给界面显示。</summary>
+        public static List<string> OpenDeckOnDevice()
         {
-            Run(ADB, $"-P {ADB_PORT} -s {SERIAL} shell am start -n io.lx04.streamdeck/.MainActivity --es page dock", 12000);
+            var log = new List<string>();
+            if (!DeviceOnline()) { log.Add("✘ 设备不在线，先在总览点「一键重连」"); return log; }
+            var r = Run(ADB, $"-P {ADB_PORT} -s {SERIAL} shell am start -n io.lx04.streamdeck/.MainActivity --es page dock", 12000);
+            bool ok = r.code == 0 && !r.output.Contains("Error") && !r.output.Contains("does not exist");
+            log.Add(ok ? "✔ 已在音箱上打开快捷控台" : "✘ 打不开控台：" + r.output.Trim());
+            return log;
         }
 
         public static List<ModuleItem> Modules()

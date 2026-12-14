@@ -110,10 +110,10 @@ namespace LX04Center
 
                         var status = ReadExact(stream, 4);
                         if (status == null) return null;
-                        spoke = true;
                         string st = Encoding.ASCII.GetString(status);
                         if (st == "OKAY")
                         {
+                            spoke = true;   // 服务被受理，返回的内容即使是空串也算"问到了"
                             var lenBuf = ReadExact(stream, 4);
                             if (lenBuf == null) return null;
                             int len = Convert.ToInt32(Encoding.ASCII.GetString(lenBuf), 16);
@@ -122,6 +122,7 @@ namespace LX04Center
                         }
                         if (st == "FAIL")
                         {
+                            // 服务名不被接受：不能把"失败"当成"空结果"，交给调用方回退命令行
                             var lenBuf = ReadExact(stream, 4);
                             if (lenBuf == null) return null;
                             int len = Convert.ToInt32(Encoding.ASCII.GetString(lenBuf), 16);
@@ -170,16 +171,64 @@ namespace LX04Center
             return list;
         }
 
-        /// <summary>adb reverse --list 的直连版本</summary>
+        /// <summary>adb reverse --list 的直连版本：先 host:transport:&lt;serial&gt; 切到设备，再发 reverse:list-forward。</summary>
         public static string AdbReverseList(int port, string serial)
         {
-            return AdbHost("host:reverse:list-forward:" + serial, port);
+            return AdbTransport(serial, "reverse:list-forward", port);
         }
 
-        /// <summary>adb forward --list 的直连版本</summary>
+        /// <summary>adb forward --list 的直连版本（host 侧服务，按序列号过滤）。</summary>
         public static string AdbForwardList(int port, string serial)
         {
-            return AdbHost("host:list-forward:" + serial, port);
+            var all = AdbHost("host:list-forward", port);
+            if (all == null) return null;
+            var keep = new List<string>();
+            foreach (var line in all.Split('\n'))
+            {
+                var t = line.Trim();
+                if (t.Length == 0) continue;
+                if (t.StartsWith(serial + " ")) keep.Add(t);
+            }
+            return string.Join("\n", keep.ToArray());
+        }
+
+        /// <summary>两步协议：先切 transport，再在同一连接上执行设备侧服务。</summary>
+        public static string AdbTransport(string serial, string service, int port)
+        {
+            try
+            {
+                using (var client = new TcpClient())
+                {
+                    if (!client.ConnectAsync("127.0.0.1", port).Wait(400)) return null;
+                    if (!client.Connected) return null;
+                    using (var stream = client.GetStream())
+                    {
+                        stream.ReadTimeout = 800;
+                        if (!Send(stream, "host:transport:" + serial)) return null;
+                        var st = ReadExact(stream, 4);
+                        if (st == null || Encoding.ASCII.GetString(st) != "OKAY") return null;
+                        if (!Send(stream, service)) return null;
+                        var st2 = ReadExact(stream, 4);
+                        if (st2 == null || Encoding.ASCII.GetString(st2) != "OKAY") return null;
+                        var lenBuf = ReadExact(stream, 4);
+                        if (lenBuf == null) return null;
+                        int len = Convert.ToInt32(Encoding.ASCII.GetString(lenBuf), 16);
+                        var body = len > 0 ? ReadExact(stream, len) : new byte[0];
+                        return body == null ? null : Encoding.UTF8.GetString(body);
+                    }
+                }
+            }
+            catch { return null; }
+        }
+
+        static bool Send(NetworkStream stream, string s)
+        {
+            var payload = Encoding.ASCII.GetBytes(s);
+            var header = Encoding.ASCII.GetBytes(payload.Length.ToString("x4"));
+            stream.Write(header, 0, header.Length);
+            stream.Write(payload, 0, payload.Length);
+            stream.Flush();
+            return true;
         }
     }
 

@@ -999,7 +999,8 @@ namespace LX04Center
             var f = Ui.F("Microsoft YaHei UI", pt);
             int tw = TextRenderer.MeasureText(text, f, Size.Empty, TextFormatFlags.NoPadding).Width;
             var b = new RoundBtn { Text = text, BaseColor = bg, TextColor = fg, Ghost = ghost, Font = f };
-            b.Click += (s, e) => { if (!busy) act(); };
+            // act 为 null 表示按钮的动作由调用方自己挂（例如「更多」弹菜单），这里不绑空处理器
+            if (act != null) b.Click += (s, e) => { if (!busy) act(); };
             // 宽度用这里的测量值直接落定，不经过控件状态，避免 0 宽导致下一个控件压上来
             b.Width = Math.Max(Math.Max(Ui.P(minW), Ui.P(88)), tw + Ui.P(34));
             return b;
@@ -1032,9 +1033,21 @@ namespace LX04Center
             y = Section(pg, pad, y, "快捷操作");
             var b1 = Btn("一键重连", Pal.Accent, Color.White, () => RunOp("一键重连", () => Core.Reconnect()), false, 0);
             b1.HoverColor = Color.FromArgb(77, 145, 248);
-            var b2 = Btn("SSH 终端", Color.FromArgb(16, 122, 87), Color.White, () => { Core.OpenSsh(); Log("SSH 窗口已打开（端口 2222）"); });
+            var b2 = Btn("SSH 终端", Color.FromArgb(16, 122, 87), Color.White, () =>
+            {
+                var err = Core.OpenSsh();
+                Log(err ?? "SSH 窗口已打开（端口 " + Core.SSH_PORT + "）");
+            });
             b2.HoverColor = Color.FromArgb(22, 140, 100);
-            var b3 = Btn("打开网页", Pal.Btn, Pal.Text, () => Process.Start("http://127.0.0.1:" + Core.DD_PORT + "/"), true);
+            var b3 = Btn("打开网页", Pal.Btn, Pal.Text, () =>
+            {
+                if (!Core.PortListening(Core.DD_PORT))
+                {
+                    Log("✘ 仪表盘服务没在 " + Core.DD_PORT + " 监听，先点「重启 DroidDeck」再打开");
+                    return;
+                }
+                Process.Start("http://127.0.0.1:" + Core.DD_PORT + "/");
+            }, true);
             var b4 = Btn("一键收尾", Color.FromArgb(127, 29, 29), Color.White, () => RunOp("一键收尾", () =>
             {
                 if (MessageBox.Show("停止全部后台组件、清空 reverse / SSH 隧道并关闭 adb 服务？\r\n\r\n适合关电脑前使用，下次要用请点「启动全部」或「一键重连」。",
@@ -1074,32 +1087,24 @@ namespace LX04Center
             y += Ui.P(160) + Ui.P(SEC);
 
             y = Section(pg, pad, y, "主操作");
+            // 「一键重连」只在总览出现（整套恢复）；这里放两个更细的动作，避免同一个按钮出现在两页
             y = Row(pg, pad, y, pad + cw, Ui.P(ROWH),
-                Btn("一键重连", Pal.Accent, Color.White, () => RunOp("一键重连", () => Core.Reconnect()), false, 0),
+                Btn("重建隧道", Pal.Accent, Color.White, () => RunOp("重建隧道", () => Core.EnsureReverse()), false, 0),
                 Btn("断开桥接", Color.FromArgb(120, 53, 15), Color.White, () => RunOp("断开桥接", () => Core.DisconnectBridge()))) + Ui.P(SEC);
 
             y = Section(pg, pad, y, "服务维护");
-            var more = Btn("更多 ▾", Pal.Btn, Pal.Text, () => { }, true);
+            var more = Btn("更多 ▾", Pal.Btn, Pal.Text, null, true);
             var menu = DarkMenu();
             menu.Items.Add("仅补 SSH 隧道（音乐/天气/监控）", null, (s, e) => RunOp("补 SSH 隧道", () => Core.EnsureSshForward()));
             menu.Items.Add("打开音乐副屏", null, (s, e) => RunOp("音乐副屏", () =>
             {
                 var musicPs1 = Paths.InDiy("Start-LX04Music.ps1");
+                if (!System.IO.File.Exists(musicPs1)) return new List<string> { "✘ 找不到 " + musicPs1 };
                 var r = Core.Run("powershell", "-NoProfile -ExecutionPolicy Bypass -File \"" + musicPs1 + "\"", 60000, Paths.DiyRoot);
                 return new List<string> { r.code == 0 ? "✔ 音乐副屏已启动" : "✘ 启动失败：" + r.output.Trim() };
             }));
-            menu.Items.Add("修复 USB 链路", null, (s, e) => RunOp("修复 USB 链路", () => Core.RestartAdb()));
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("一键收尾（关电脑前）", null, (s, e) => RunOp("一键收尾", () =>
-            {
-                if (MessageBox.Show("停止全部后台组件、清空隧道并关闭 adb 服务？", "一键收尾",
-                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
-                    return new List<string> { "已取消收尾" };
-                return Core.Shutdown();
-            }));
-            menu.Items.Add("停止全部后台组件", null, (s, e) => RunOp("停止全部", () => Core.StopAll()));
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("打开项目目录", null, (s, e) => Process.Start("explorer.exe", Paths.ProjectDir));
+            menu.Items.Add("打开项目目录", null, (s, e) => OpenProjectFolder());
             menu.Items.Add("定位项目目录…", null, (s, e) => PickProjectRoot());
             more.Click += (s, e) => menu.Show(more, new Point(0, more.Height + Ui.P(4)));
 
@@ -1110,8 +1115,8 @@ namespace LX04Center
                 more) + Ui.P(SEC);
 
             var tip = Block(pg, pad, y, cw,
-                "连不上按顺序试：一键重连 → 重启设备端 App → 重启 DroidDeck → 重启 ADB。\r\n" +
-                "多半是 reverse 隧道被 adb 重启、USB 重插或设备重启清掉了。",
+                "连不上按顺序试：重建隧道 → 重启设备端 App → 重启 DroidDeck → 重启 ADB。\r\n" +
+                "想一次做完四步，回总览点「一键重连」；隧道丢失多半是 adb 重启 / USB 重插 / 设备重启清掉的。",
                 Pal.Muted, 8.5f);
             pg.AutoScrollMinSize = new Size(0, tip.Bottom + Ui.P(GAP));
         }
@@ -1127,19 +1132,12 @@ namespace LX04Center
             pg.Controls.Add(list);
             y += listH + Ui.P(SEC);
 
-            var more2 = Btn("更多 ▾", Pal.Btn, Pal.Text, () => { }, true);
-            var menu2 = DarkMenu();
-            menu2.Items.Add("打开音箱控台", null, (s, e) => { Core.OpenDeckOnDevice(); Log("已在音箱上打开快捷控台"); });
-            menu2.Items.Add("修复 USB 链路", null, (s, e) => RunOp("修复 USB 链路", () => Core.RestartAdb()));
-            menu2.Items.Add("打开项目目录", null, (s, e) => Process.Start("explorer.exe", Paths.ProjectDir));
-            menu2.Items.Add("定位项目目录…", null, (s, e) => PickProjectRoot());
-            more2.Click += (s, e) => menu2.Show(more2, new Point(0, more2.Height + Ui.P(4)));
-
+            // 这一页只留"管组件"的动作；打开目录、修链路这类跨页功能各自只在别处出现一次
             y = Row(pg, pad, y, pad + cw, Ui.P(ROWH),
                 Btn("启动全部", Pal.Btn, Pal.Text, () => RunOp("启动全部", () => Core.StartAll())),
                 Btn("停止全部", Color.FromArgb(127, 29, 29), Color.White, () => RunOp("停止全部", () => Core.StopAll())),
                 Btn("重启选中", Pal.Btn, Pal.Text, RestartSelected),
-                more2) + Ui.P(14);
+                Btn("打开控台", Pal.Btn, Pal.Text, () => RunOp("打开控台", () => Core.OpenDeckOnDevice()), true)) + Ui.P(14);
 
             guard = new CheckBox
             {
@@ -1224,7 +1222,12 @@ namespace LX04Center
                     l.AddRange(Core.StartVoice());
                     return l;
                 })),
-                Btn("打开语音说明", Pal.Btn, Pal.Text, () => Process.Start("notepad.exe", Paths.InDiy(@"voice\README.md")), true)) + Ui.P(GAP);
+                Btn("打开语音说明", Pal.Btn, Pal.Text, () =>
+                {
+                    var p = Paths.InDiy(@"voice\README.md");
+                    if (!System.IO.File.Exists(p)) { Log("✘ 找不到语音说明：" + p); return; }
+                    Process.Start("notepad.exe", p);
+                }, true)) + Ui.P(GAP);
 
             notify = new CheckBox
             {
@@ -1404,6 +1407,8 @@ namespace LX04Center
             if (todoList == null || todoList.Selected < 0 || todoList.Selected >= todoList.Items.Count)
             { Log("先在左边选一条要删的日程"); return; }
             var it = todoList.Items[todoList.Selected];
+            if (MessageBox.Show("删除「" + it.Text + "」？删了就没了，音箱立牌也会同步消失。", "删除日程",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             var err = Core.DeleteTodo(it.Id, todoList.Selected);
             if (err != null) { Log("✘ " + err); return; }
             Log("已删除日程：" + it.Text);
@@ -1425,6 +1430,10 @@ namespace LX04Center
 
         private void ClearDoneAgenda()
         {
+            int done = todoList != null ? todoList.Items.Count(x => x.Done) : 0;
+            if (done == 0) { Log("没有已完成的日程，无需清空"); return; }
+            if (MessageBox.Show("清空 " + done + " 条已完成的日程？", "清空已完成",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             var err = Core.ClearDoneTodos();
             if (err != null) { Log("✘ " + err); return; }
             Log("已清空所有已完成日程");
@@ -1494,6 +1503,17 @@ namespace LX04Center
         }
 
         public void SetPage(int idx) { pendingPage = idx; if (pages.Count > 0) Switch(idx); }
+
+        /// <summary>打开项目目录；目录不存在时给出可执行的下一步，而不是弹一个空资源管理器。</summary>
+        private void OpenProjectFolder()
+        {
+            if (!Directory.Exists(Paths.ProjectDir))
+            {
+                Log("✘ 项目目录不存在：" + Paths.ProjectDir + "，用「更多 ▾ → 定位项目目录…」重新指定");
+                return;
+            }
+            Process.Start("explorer.exe", Paths.ProjectDir);
+        }
 
         /// <summary>布局自检：把每页每个控件的坐标、边距和越界情况列出来，改版式后跑一遍就知道有没有错位。</summary>
         public string LayoutAudit()
@@ -1899,6 +1919,24 @@ namespace LX04Center
                 }
                 catch (Exception ex) { lines.Add("EX " + ex); }
                 System.IO.File.WriteAllLines(args[1], lines, new System.Text.UTF8Encoding(false));
+                return;
+            }
+
+            if (args.Length >= 2 && args[0] == "--netcheck")
+            {
+                // 链路探测自检：确认 socket 直读与命令行口径一致
+                var o = new List<string>();
+                try
+                {
+                    o.Add("deviceOnline  = " + Core.DeviceOnline());
+                    o.Add("reverseList   = " + Core.ReverseList().Replace("\n", " | "));
+                    o.Add("hasReverse18191 = " + Core.HasReverse);
+                    o.Add("hasSshForward = " + Core.HasSshForward);
+                    o.Add("listen18191   = " + Core.PortListening(Core.DD_PORT));
+                    o.Add("established   = " + Core.EstablishedTo(Core.DD_PORT));
+                }
+                catch (Exception ex) { o.Add("EX " + ex.Message); }
+                System.IO.File.WriteAllLines(args[1], o, new System.Text.UTF8Encoding(false));
                 return;
             }
 
