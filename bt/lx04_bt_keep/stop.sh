@@ -21,6 +21,10 @@ for d in /proc/[0-9]*; do
     if [ "$c" = "sh /data/adb/modules/lx04_bt_keep/service.sh" ]; then
         kill -9 "$p" 2>/dev/null && echo "killed $p (by cmdline)"
     fi
+    case "$c" in
+        "inotifyd /data/adb/modules/lx04_bt_keep/notify.sh "*)
+            kill -9 "$p" 2>/dev/null && echo "killed inotifyd $p" ;;
+    esac
 done
 
 echo done

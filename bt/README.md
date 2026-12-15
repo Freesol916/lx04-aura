@@ -2,6 +2,8 @@
 
 音箱上的蓝牙开关点掉之后不会自己回来，而 AURA 的无线链路（DroidDeck、音乐副屏的推流、蓝牙音频）都吃这一口。这个模块负责三件事：开机把蓝牙开起来、被关掉之后几秒内拉回来、App 被卸载或被禁用自己修好。
 
+**平时它不做事**：不轮询、不常驻唤醒。用 `inotifyd` 盯 `/data/system/users/0`，系统把 `bluetooth_on` 写进设置文件时才收到一次事件；兜底扫描 60 秒一次。实测空转 30 秒 CPU 增量 0 tick。
+
 ## 怎么用
 
 ```powershell
@@ -42,36 +44,45 @@ Android 8.1 会拦掉发给后台应用静态接收器的隐式广播，这个�
 
 | 适配器 state | 脚本行为 |
 | --- | --- |
-| `ON` | 记状态，2 秒后继续 |
-| `OFF` | 发显式广播请求打开，1 秒一次复查，最多 10 秒 |
+| `ON` | 记状态，回到等事件 |
+| `OFF` | 发显式广播请求打开，1 秒一次复查，最多 6 秒 |
 | `TURNING_ON` / `TURNING_OFF` | 不动手，1 秒后重新读 |
+
+## 为什么用 inotifyd 而不是轮询
+
+`/data/system/users/0` 空转 60 秒是 **0 个事件**，只有设置真正落盘才醒一次。主循环的等待方式是一个 `sleep 60` 加 `wait`，被事件信号 `SIGUSR1` 打断就立刻复查，所以「零空转开销」和「秒级响应」能同时拿到。
+
+单次 `dumpsys bluetooth_manager` 90–130 ms，只在两种情况下发生：有事件时、每 60 秒兜底一次。实测主循环空转 30 秒 CPU 增量 0 tick（100 tick = 1 秒 CPU）。
 
 ## 实测数据
 
-在界面上手动点关闭（23:42:08），采样间隔 0.5 秒：
+在界面上手动点关闭（23:52:04），采样间隔 0.3 秒：
 
 ```
-23:42:09  enabled: false  state: BLE_TURNING_OFF
-23:42:09  enabled: false  state: OFF
-23:42:10  enabled: false  state: OFF        ← 脚本此刻发请求
-23:42:11  enabled: false  state: TURNING_ON
-23:42:12  enabled: true   state: ON         ← 3 秒后回来
+23:52:04  enabled: false  state: BLE_TURNING_OFF
+23:52:05  enabled: false  state: OFF        ← 事件到达，脚本请求打开
+23:52:07  enabled: false  state: TURNING_ON
+23:52:07  enabled: true   state: ON         ← 3 秒后回来
 ```
 
 模块日志：
 
 ```
-12-15 23:42:07 开机巡检：蓝牙已经是开的
-12-15 23:42:09 蓝牙是关的（state=OFF），第 1 次请求打开
-12-15 23:42:12 已恢复，用时约 2 秒
+12-15 23:51:55 事件监听已起（pid=32257，watch=/data/system/users/0）
+12-15 23:52:05 蓝牙是关的（state=OFF），第 2 次请求打开
+12-15 23:52:08 已恢复，用时约 2 秒
 ```
+
+3 秒基本是这套适配器 OFF→ON 的物理下限，其中约 2 秒花在 Bluetooth 协议栈自己的状态迁移上。
 
 ## 文件
 
 | 路径 | 作用 |
 | --- | --- |
-| `module.prop` | 模块信息（v1.3 / versionCode 4） |
-| `service.sh` | 巡检脚本，Magisk 开机自动执行 |
+| `module.prop` | 模块信息（v1.4 / versionCode 5） |
+| `service.sh` | 主循环：状态机、事件等待、兜底扫描 |
+| `notify.sh` | inotifyd 回调，收到设置变更就发 `SIGUSR1` 叫醒主循环 |
+| `stop.sh` | 按 pid 锁 + 精确 cmdline 停实例（`pkill -f` 会杀死 adb shell 自己） |
 | `BtKeeper.apk` | 8.5 KB，持 `BLUETOOTH_ADMIN`，收到显式广播后调 `BluetoothAdapter.enable()` |
 
 设备侧运行文件：
@@ -85,4 +96,6 @@ Android 8.1 会拦掉发给后台应用静态接收器的隐式广播，这个�
 
 ## 开销
 
-单次 `dumpsys bluetooth_manager` 实测 90–130 ms，2 秒一轮约等于单核 5% 的瞬时占用，稳定态不做任何写操作。蓝牙本来就是开的时候，这个模块除了读状态什么都不干。
+平时零轮询：`inotifyd` 只在 `/data/system/users/0` 真被写时才唤醒（空转 60 秒 0 事件），主循环挂在一个 `sleep 60` 上。实测空转 30 秒 CPU 增量 0 tick。
+
+有事件时才做一次 `dumpsys bluetooth_manager`（90–130 ms），蓝牙本来就是开的时候，这个模块除此之外什么都不干。

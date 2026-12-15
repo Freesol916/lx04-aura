@@ -1,19 +1,23 @@
 #!/system/bin/sh
-# LX04 蓝牙常开（Magisk 模块）v1.3
+# LX04 蓝牙常开（Magisk 模块）v1.4
 #
-# 为什么不用 App 自己监听状态：Android 8.1 会拦后台静态接收器的隐式广播
+# 设计目标是「平时完全不动」：不轮询、不常驻唤醒。
+# 靠 inotifyd 盯 /data/system/users/0 目录，蓝牙开关一落盘就收到事件，
+# 60 秒才做一次兜底扫描（inotifyd 万一起不来或路径变了）。
+#
+# 为什么必须脚本盯状态：Android 8.1 会拦后台应用静态接收器的隐式广播
 #   W BroadcastQueue: Background execution not allowed: receiving Intent
 #     { act=android.bluetooth.adapter.action.STATE_CHANGED } to com.doubao.btkeeper/.Keeper
-# 所以 BtKeeper.apk 只听得到显式广播（-n 指定组件的那种），状态得由脚本盯。
+# BtKeeper.apk 那个 STATE_CHANGED 监听器从没被触发过，能通的只有带 -n 的显式广播。
 #
-# 这台 MIUI 上 `svc bluetooth enable` / `cmd bluetooth_manager` 是空实现，
-# 必须让持有 BLUETOOTH_ADMIN 的 App 调 BluetoothAdapter.enable() 才真的能开。
+# 为什么不能一收到事件就发指令：适配器在 BLE_TURNING_OFF 时调 enable() 返回 false，
+# 必须先等它落到 OFF。
 #
 # 文件：
-#   状态  /data/local/tmp/lx04_bt_keep.status   每轮刷新，含 state 与动作次数
+#   状态  /data/local/tmp/lx04_bt_keep.status
 #   日志  /data/local/tmp/lx04_bt_keep.log      超 64 KB 截一半
 #   开关  /data/local/tmp/lx04_bt_keep.off      建这个文件，下一轮退出
-#   锁    /data/local/tmp/lx04_bt_keep.pid      防止重复实例（踩过双实例的坑）
+#   锁    /data/local/tmp/lx04_bt_keep.pid
 
 MODDIR=${0%/*}
 PKG=com.doubao.btkeeper
@@ -21,6 +25,8 @@ STATUS=/data/local/tmp/lx04_bt_keep.status
 LOG=/data/local/tmp/lx04_bt_keep.log
 OFFSW=/data/local/tmp/lx04_bt_keep.off
 LOCK=/data/local/tmp/lx04_bt_keep.pid
+WATCHDIR=/data/system/users/0
+SWEEP=60
 
 log() {
     echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"
@@ -30,7 +36,6 @@ log() {
     fi
 }
 
-# 一次性读出 enabled 与 state，省一半 IPC
 EN=0
 ST=unknown
 read_state() {
@@ -58,32 +63,29 @@ ensure_app() {
     cmd deviceidle whitelist +$PKG >/dev/null 2>&1
 }
 
-# 只发显式广播（带 -n），隐式广播会被后台限制吃掉
 force_on() {
     settings put global bluetooth_on 1
     am broadcast -a $PKG.ENABLE -n $PKG/.Keeper --include-stopped-packages >/dev/null 2>&1
 }
 
-# 等适配器离开 ON 的过渡态（TURNING_OFF 期间调 enable 会返回 false，踩过）
+# 等适配器离开过渡态（TURNING_OFF 期间 enable() 会返回 false）
 wait_settled() {
     n=0
-    while [ $n -lt 12 ]; do
+    while [ $n -lt 15 ]; do
         read_state
         case "$ST" in
             TURNING_OFF|BLE_TURNING_OFF|TURNING_ON|BLE_TURNING_ON) sleep 1; n=$((n+1)) ;;
             *) return 0 ;;
         esac
     done
-    return 0
 }
 
-# 从 OFF 拉到 ON，最多 10 秒；失败则重装 App 再来一轮
 recover() {
     tries=$((tries + 1))
     log "蓝牙是关的（state=$ST），第 $tries 次请求打开"
     force_on
     i=0
-    while [ $i -lt 10 ]; do
+    while [ $i -lt 6 ]; do
         sleep 1
         read_state
         if [ "$ST" = "ON" ]; then
@@ -94,13 +96,13 @@ recover() {
         i=$((i + 1))
     done
 
-    log "10 秒没开起来，重装 App 再试"
+    log "6 秒没开起来，重装 App 再试"
     pm install -r "$MODDIR/BtKeeper.apk" >/dev/null 2>&1
     sleep 3
     ensure_app
     force_on
     i=0
-    while [ $i -lt 10 ]; do
+    while [ $i -lt 6 ]; do
         sleep 1
         read_state
         if [ "$ST" = "ON" ]; then
@@ -110,7 +112,27 @@ recover() {
         [ "$ST" = "OFF" ] && force_on
         i=$((i + 1))
     done
-    log "仍未恢复，保持巡检"
+    log "仍未恢复，等下个事件"
+    return 1
+}
+
+# inotifyd 回调发 SIGUSR1，把主循环从 sleep 里直接叫醒
+WPID=''
+start_watch() {
+    if [ ! -d "$WATCHDIR" ]; then
+        log "没有 $WATCHDIR，退回 15 秒轮询"
+        WPID=''
+        return 1
+    fi
+    inotifyd "$MODDIR/notify.sh" "$WATCHDIR:mw" >/dev/null 2>&1 &
+    WPID=$!
+    sleep 1
+    if [ -d "/proc/$WPID" ]; then
+        log "事件监听已起（pid=$WPID，watch=$WATCHDIR）"
+        return 0
+    fi
+    log "事件监听没起来，退回 15 秒轮询"
+    WPID=''
     return 1
 }
 
@@ -123,6 +145,9 @@ if [ -f "$LOCK" ]; then
     fi
 fi
 echo $$ > "$LOCK"
+
+kick=0
+trap 'kick=1' USR1
 
 # ---------- 开机阶段 ----------
 while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 3; done
@@ -141,25 +166,42 @@ else
 fi
 echo "boot $(date '+%F %T') state=$ST tries=${tries:-0}" > "$STATUS"
 
-# ---------- 常驻巡检 ----------
+start_watch
+
+# ---------- 常驻：等事件，不轮询 ----------
 tries=${tries:-0}
 while true; do
     if [ -f "$OFFSW" ]; then
         log "发现停止开关，巡检退出"
         echo "stopped $(date '+%F %T')" > "$STATUS"
+        [ -n "$WPID" ] && kill "$WPID" 2>/dev/null
         rm -f "$LOCK"
         exit 0
+    fi
+
+    # 监听进程挂了就重起，别静默失效
+    if [ -n "$WPID" ] && [ ! -d "/proc/$WPID" ]; then
+        log "事件监听掉线，重启"
+        start_watch
     fi
 
     read_state
 
     if bt_on; then
         echo "ok $(date '+%F %T') state=$ST tries=$tries" > "$STATUS"
-        sleep 2
+        kick=0
+        if [ -n "$WPID" ]; then
+            sleep $SWEEP &
+            wp=$!
+            wait $wp 2>/dev/null
+            kill $wp 2>/dev/null
+            [ "$kick" = "1" ] && echo "wake $(date '+%F %T') reason=event" > "$STATUS"
+        else
+            sleep 15
+        fi
         continue
     fi
 
-    # 过渡态：先让它自己走完，别在 TURNING_OFF 里瞎发指令
     case "$ST" in
         TURNING_OFF|BLE_TURNING_OFF|TURNING_ON|BLE_TURNING_ON|unknown)
             echo "wait $(date '+%F %T') state=$ST tries=$tries" > "$STATUS"
@@ -170,5 +212,5 @@ while true; do
 
     recover
     echo "off $(date '+%F %T') state=$ST tries=$tries" > "$STATUS"
-    sleep 2
+    sleep 1
 done

@@ -73,13 +73,13 @@ if (-not (Test-Path -LiteralPath $SrcDir)) { throw "找不到模块源目录：$
 
 Write-Output '=== [1/4] 推送模块文件 ==='
 Invoke-LX04Adb shell "mkdir -p $ModDir"
-foreach ($f in @('module.prop', 'service.sh', 'stop.sh', 'BtKeeper.apk')) {
+foreach ($f in @('module.prop', 'service.sh', 'notify.sh', 'stop.sh', 'BtKeeper.apk')) {
     $local = Join-Path $SrcDir $f
     if (-not (Test-Path -LiteralPath $local)) { throw "缺文件：$local" }
     & $script:LX04Adb @(if ($script:LX04Serial) { @('-s', $script:LX04Serial) } else { @() }) push $local "$ModDir/$f" | Out-Null
     Write-Output "  $f"
 }
-Invoke-LX04Adb shell "chmod 755 $ModDir/service.sh $ModDir/stop.sh; cp $ModDir/stop.sh /data/local/tmp/bt_keep_stop.sh; ls -l $ModDir"
+Invoke-LX04Adb shell "chmod 755 $ModDir/service.sh $ModDir/notify.sh $ModDir/stop.sh; cp $ModDir/stop.sh /data/local/tmp/bt_keep_stop.sh; ls -l $ModDir"
 
 Write-Output '=== [2/4] 确保 BtKeeper.apk 已装且未被禁用 ==='
 Invoke-LX04Adb shell "pm path $Pkg >/dev/null 2>&1 || pm install -r $ModDir/BtKeeper.apk; pm enable $Pkg >/dev/null 2>&1; cmd deviceidle whitelist +$Pkg >/dev/null 2>&1; pm path $Pkg"
