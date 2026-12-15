@@ -1,0 +1,6 @@
+# 设备端脚本必须是 LF，否则 push 到音箱上 sh 会报 \r 语法错
+*.sh   text eol=lf
+*.prop text eol=lf
+*.py   text eol=lf
+*.ps1  text eol=crlf
+*.cmd  text eol=crlf
