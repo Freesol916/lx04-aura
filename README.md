@@ -282,12 +282,35 @@ pwsh tools\Test-RepoPaths.ps1
 
 ---
 
+## 蓝牙常开（可选，Magisk 模块）
+
+刷完第三方包之后，音箱上的蓝牙开关被点掉不会自己回来，而 DroidDeck、音乐副屏推流、蓝牙音频都靠它。`bt/lx04_bt_keep/` 是一个 Magisk 模块：开机把蓝牙开起来，之后每 2 秒读一次适配器状态，掉线就发显式广播拉回来。
+
+```powershell
+.\Install-LX04BtKeep.ps1          # 部署 / 更新
+.\Install-LX04BtKeep.ps1 -Status  # 状态、日志尾
+.\Install-LX04BtKeep.ps1 -Stop    # 停巡检
+.\Install-LX04BtKeep.ps1 -Remove  # 连模块一起清掉
+```
+
+实测（界面手动关闭，0.5 秒采样）：`23:42:08` 关闭 → `23:42:09` 脚本发现 → `23:42:12` 蓝牙恢复，全程 3 秒。
+
+两个踩过的坑，写在这里省点后来人的时间：
+
+- **不能靠 App 自己监听**。`BtKeeper.apk` 注册了 `STATE_CHANGED`，但 Android 8.1 会拦后台应用静态接收器的隐式广播（`BroadcastQueue: Background execution not allowed`），这个监听器从没触发过。能通的是带 `-n` 的显式广播，所以状态得脚本盯。
+- **别在过渡态发指令**。适配器还在 `BLE_TURNING_OFF` 时调 `enable()` 会返回 `false`，必须等它落到 `OFF` 再动手。
+
+细节和状态机说明见 `bt/README.md`。
+
+---
+
 ## 仓库结构
 
 ```
 .
 ├─ AURA-Install.cmd          # 一键部署入口（双击即可）
 ├─ AURA-Uninstall.cmd        # 卸载入口（逐项询问保留什么）
+├─ Install-LX04BtKeep.ps1    # 蓝牙常开模块的部署 / 状态 / 停止 / 卸载
 ├─ VERSION                   # 版本号唯一来源（编译注入 + 打包命名 + README 徽章）
 ├─ deploy/
 │  ├─ Install-AURA.ps1       # 双端部署脚本（预检 + adb 安装 + 配置 + 快捷方式）
@@ -303,6 +326,7 @@ pwsh tools\Test-RepoPaths.ps1
 ├─ focus/                    # 离线翻页时钟与番茄钟
 ├─ board/                    # 天气·日程·双向待办
 ├─ pet/                      # AI 桌面伴侣（Model Muses 立绘 + 双平台额度）
+├─ bt/                       # 蓝牙常开 Magisk 模块（service.sh + 8.5 KB BtKeeper.apk）
 ├─ voice/                    # 大肥鱼语音闸门
 ├─ wallpaper/                # 壁纸工坊
 ├─ tools/                    # 一条命令发版 / 打包 / 部署自检 / 路径守卫

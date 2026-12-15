@@ -1,0 +1,6 @@
+id=lx04_bt_keep
+name=LX04 蓝牙常开
+version=v1.2
+versionCode=3
+author=Doubao
+description=始终打开蓝牙：开机先开一次，之后每 15 秒巡检，发现被关立即重新打开；App 被禁用或卸载会自动修复。状态写 /data/local/tmp/lx04_bt_keep.status，日志写 lx04_bt_keep.log（64KB 自动截断），放一个 /data/local/tmp/lx04_bt_keep.off 文件即停止巡检。
