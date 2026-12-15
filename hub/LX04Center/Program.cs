@@ -309,6 +309,8 @@ namespace LX04Center
     {
         public List<ModuleItem> Items = new List<ModuleItem>();
         public int Selected = -1;
+        /// <summary>桌宠桥接的额度快照，只有 pet 那一行会用到。</summary>
+        public PetQuota PetQ;
         private int _hoverRow = -1;
         private int RowH => Ui.P(28);
         private int HeadH => Ui.P(28);
@@ -355,8 +357,9 @@ namespace LX04Center
             int xDot = Ui.P(18);
             int xName = Ui.P(34);
             int xKind = (int)(Width * 0.55);
-            int xState = (int)(Width * 0.70);
-            int xPid = (int)(Width * 0.87);
+            // 状态列留得比其它列宽：桌宠那行要在这里同时放「运行中」和一段额度
+            int xState = (int)(Width * 0.66);
+            int xPid = (int)(Width * 0.89);
             int wName = Math.Max(1, xKind - xName - Ui.P(10));
             int wKind = Math.Max(1, xState - xKind - Ui.P(10));
             int wState = Math.Max(1, xPid - xState - Ui.P(10));
@@ -397,6 +400,29 @@ namespace LX04Center
                     Gfx.Txt(g, it.Name, fRow, Pal.Text, new Rectangle(xName, ty, wName, Ui.P(18)), TextFormatFlags.EndEllipsis);
                     Gfx.Txt(g, it.Kind, fRow, Pal.Muted, new Rectangle(xKind, ty, wKind, Ui.P(18)), TextFormatFlags.EndEllipsis);
                     Gfx.Txt(g, it.State, fRow, st, new Rectangle(xState, ty, wState, Ui.P(18)), TextFormatFlags.EndEllipsis);
+
+                    // 桌宠那一行在状态右侧留一块固定宽度挂额度：运行中 · 5H 79% · 7D 87%
+                    if (it.Key == "pet")
+                    {
+                        var pq = PetQ;
+                        double age = pq != null ? pq.AgeNow() : -1;
+                        string qt;
+                        Color qc;
+                        if (pq == null || !pq.Present || !pq.HasValue) { qt = "额度 —"; qc = Color.FromArgb(116, 124, 144); }
+                        else if (age < 0 || age > 300)
+                        {
+                            qt = "停更 " + (age > 0 ? ((int)(age / 60)) + "m" : "—");
+                            qc = Pal.Warn;
+                        }
+                        else
+                        {
+                            qt = pq.Text;
+                            qc = (pq.Five >= 0 && pq.Five <= 15) || (pq.Weekly >= 0 && pq.Weekly <= 15) ? Pal.Err : Pal.Muted;
+                        }
+                        int qw = Ui.P(118);
+                        Gfx.Txt(g, qt, fPid, qc,
+                            new Rectangle(xState + wState - qw, ty, qw, Ui.P(18)), TextFormatFlags.Right | TextFormatFlags.EndEllipsis);
+                    }
                     Gfx.Txt(g, it.Pid > 0 ? it.Pid.ToString() : "-", fPid, Pal.Muted, new Rectangle(xPid, ty, wPid, Ui.P(18)), TextFormatFlags.EndEllipsis);
                 }
             }
@@ -2168,6 +2194,7 @@ namespace LX04Center
             {
                 int sel = list.Selected;
                 list.Items = s.Modules;
+                list.PetQ = Core.ReadPetQuota();
                 list.Selected = (sel >= 0 && sel < list.Items.Count) ? sel : -1;
                 list.Invalidate();
             }

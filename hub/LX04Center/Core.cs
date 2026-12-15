@@ -25,6 +25,45 @@ namespace LX04Center
         public bool HbOld;
     }
 
+    /// <summary>AI 桌宠桥接推给音箱的额度快照（pet/bridge/runtime/current.json 里的 quota.codex）。</summary>
+    internal class PetQuota
+    {
+        /// <summary>读到过这个文件（哪怕里面还没有额度）。</summary>
+        public bool Present;
+        /// <summary>5 小时窗口剩余百分比，-1 表示没有这个值。</summary>
+        public int Five = -1;
+        /// <summary>7 天窗口剩余百分比，-1 表示没有这个值。</summary>
+        public int Weekly = -1;
+        /// <summary>数据本身的观测时刻（unix 秒）。</summary>
+        public long Observed;
+        /// <summary>这份快照是从一份完整可解析的 json 里读出来的（用于写盘撞车时决定要不要沿用上一份）。</summary>
+        public bool Parsed;
+
+        public bool HasValue { get { return Five >= 0 || Weekly >= 0; } }
+
+        /// <summary>额度数据距今多少秒；没有观测时刻返回 -1。判断「停更」用它，而不是文件时间。</summary>
+        public double AgeNow()
+        {
+            if (Observed <= 0) return -1;
+            return DateTimeOffset.UtcNow.ToUnixTimeSeconds() - Observed;
+        }
+
+        public bool Stale { get { double a = AgeNow(); return Present && HasValue && (a < 0 || a > 300); } }
+
+        /// <summary>「5H 79% · 7D 87%」，缺哪个就不写哪个。</summary>
+        public string Text
+        {
+            get
+            {
+                if (!HasValue) return "";
+                var bits = new List<string>();
+                if (Five >= 0) bits.Add("5H " + Five + "%");
+                if (Weekly >= 0) bits.Add("7D " + Weekly + "%");
+                return string.Join(" · ", bits);
+            }
+        }
+    }
+
     internal static class Core
     {
         // 路径全部交给 Paths 在运行期探测，项目目录搬到哪里都能自己认出来
@@ -337,6 +376,75 @@ namespace LX04Center
             }
             catch { }
             return s;
+        }
+
+        // ---------------- AI 桌宠额度 ----------------
+
+        static PetQuota _petQuota;
+        static DateTime _petQuotaMtime = DateTime.MinValue;
+
+        /// <summary>
+        /// 读 AI 桌宠桥接推给音箱的那份快照，取里面的 Codex 剩余额度。
+        /// 只在文件时间戳变化时重读，刷新每帧调用也不会反复读盘；「停更」按数据自身的 observed_at 判断，不看文件时间。
+        /// </summary>
+        public static PetQuota ReadPetQuota()
+        {
+            string path = Paths.InDiy(@"pet\bridge\runtime\current.json");
+            DateTime mtime = DateTime.MinValue;
+            try { var fi = new System.IO.FileInfo(path); if (fi.Exists) mtime = fi.LastWriteTimeUtc; }
+            catch { }
+            if (_petQuota != null && mtime == _petQuotaMtime) return _petQuota;
+
+            var q = new PetQuota();
+            if (mtime != DateTime.MinValue)
+            {
+                // 桥接是直接覆盖写这份 json，可能正好读到写了一半的内容：
+                // 解析失败就小睡重试几次，仍不行就沿用上一次的好数据，避免界面闪一下「额度 —」。
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    try
+                    {
+                        var txt = System.IO.File.ReadAllText(path);
+                        var root = System.Text.Json.Nodes.JsonNode.Parse(txt) as System.Text.Json.Nodes.JsonObject;
+                        var quota = root != null && root.TryGetPropertyValue("quota", out var qn) ? qn as System.Text.Json.Nodes.JsonObject : null;
+                        var codex = quota != null && quota.TryGetPropertyValue("codex", out var cn) ? cn as System.Text.Json.Nodes.JsonObject : null;
+                        if (codex != null)
+                        {
+                            q.Present = true;
+                            q.Five = JsonInt(codex, "five_hour");
+                            q.Weekly = JsonInt(codex, "weekly");
+                            q.Observed = JsonLong(codex, "observed_at");
+                            q.Parsed = true;
+                        }
+                        else q.Parsed = true;   // 文件完整，只是这一帧还没带上额度
+                        break;
+                    }
+                    catch
+                    {
+                        if (attempt < 2) { System.Threading.Thread.Sleep(25); continue; }
+                        if (_petQuota != null && _petQuota.Parsed) { _petQuotaMtime = mtime; return _petQuota; }
+                    }
+                }
+            }
+            _petQuota = q;
+            _petQuotaMtime = mtime;
+            return q;
+        }
+
+        static string JsonRaw(System.Text.Json.Nodes.JsonObject o, string key)
+        {
+            if (o == null || !o.TryGetPropertyValue(key, out var v) || v == null) return "";
+            return v.ToJsonString().Trim('"');
+        }
+
+        static int JsonInt(System.Text.Json.Nodes.JsonObject o, string key)
+        {
+            int n; return int.TryParse(JsonRaw(o, key), out n) ? n : -1;
+        }
+
+        static long JsonLong(System.Text.Json.Nodes.JsonObject o, string key)
+        {
+            long n; return long.TryParse(JsonRaw(o, key), out n) ? n : 0;
         }
 
         /// <summary>让下一轮刷新重新扫描（启动、停止、重启之后调用）</summary>
@@ -1136,6 +1244,11 @@ namespace LX04Center
                 string autoState = AutostartState(out autoDetail);
                 net.Add("autostart=" + autoState + "  " + autoDetail);
                 net.Add("autostart_lnk=" + AutoLnk);
+                // 桌宠额度：排障时能确认是没数据、停更，还是读到了旧值
+                var pq = ReadPetQuota();
+                net.Add("pet_quota=" + (!pq.Present ? "no-file" : !pq.HasValue ? "no-value"
+                    : pq.Text + "  age=" + ((int)pq.AgeNow()) + "s" + (pq.Stale ? "  STALE" : ""))
+                    + "  file=" + Paths.InDiy(@"pet\bridge\runtime\current.json"));
                 net.Add("");
                 net.Add("deviceOnline=" + DeviceOnline());
                 net.Add("reverseList=" + ReverseList().Replace("\n", " | "));
