@@ -1,7 +1,7 @@
 # AURA · 小爱触屏音箱 LX04 桌面副屏
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v3.8-2563eb?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v3.9-2563eb?style=flat-square">
   <img alt="android" src="https://img.shields.io/badge/Android-8.1_·_ARMv7-374151?style=flat-square">
   <img alt="device" src="https://img.shields.io/badge/LX04-800×480-0891b2?style=flat-square">
   <img alt="apk" src="https://img.shields.io/badge/APK-94_KB-7c3aed?style=flat-square">
