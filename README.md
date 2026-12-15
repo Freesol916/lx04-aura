@@ -344,7 +344,7 @@ pwsh tools\Test-RepoPaths.ps1
 | 基础项目 | 本项目沿用了什么 |
 | --- | --- |
 | [**LX04 开源 DIY 全家桶**](https://github.com/sssssjw11/xiaoai-lx04-diy) | 设备侧模块化 APK 的组织方式、ADB/SSH/局域网链路与自愈脚本、各模块的桥接骨架与配置约定 |
-| [**DroidDeck 多屏控制台**](https://github.com/sssssjw11/codex-control) | PC 侧「一个窗口统管多屏」的交互形态与状态机思路，AURA 控制中心在这上面重写为面向本项目的仪表盘 |
+| [**DroidDeck-LX04**](https://github.com/EtherealX2/DroidDeck-LX04) | LX04 专属的桌面副屏 / 宏控台 / 硬件监控 / AI 余额 / 无线投屏终端（76 KB 纯原生 APK + PC 控制台）。AURA 沿用它的设备端 APK 与 PC 侧「一个窗口统管多屏」的交互形态，控制中心重写为面向本项目的仪表盘 |
 
 ### ③ 本项目新增 / 重写的
 
