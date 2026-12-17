@@ -64,7 +64,19 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not read the speaker Wi-Fi address.' }
 $match = [regex]::Match(($ipText -join "`n"), 'inet\s+(\d+\.\d+\.\d+\.\d+)/')
 if (-not $match.Success) { throw 'The speaker does not have an IPv4 Wi-Fi address.' }
 $configText = [IO.File]::ReadAllText($script:LX04SshConfig)
-$configText = [regex]::Replace($configText, '(?m)^\s*HostName\s+.*$', '    HostName ' + $match.Groups[1].Value)
-[IO.File]::WriteAllText($script:LX04SshConfig, $configText, [Text.UTF8Encoding]::new($false))
-& ssh -F $script:LX04SshConfig -T -o BatchMode=yes lx04 'id; getprop ro.product.model'
-if ($LASTEXITCODE -ne 0) { throw 'SSH login verification failed.' }
+$wifiIp = $match.Groups[1].Value
+# Over USB, prefer the adb-forward tunnel (127.0.0.1:2222): it works even when PC and speaker are on different subnets.
+# Only fall back to writing the Wi-Fi IP into ssh\config when the tunnel cannot be verified.
+$candidates = @($wifiIp)
+if ($Transport -eq 'usb') {
+    & (Join-Path $PSScriptRoot 'Ensure-LX04SshForward.ps1') -Quiet | Out-Null
+    $candidates = @('127.0.0.1', $wifiIp)
+}
+$verified = $false
+foreach ($hostAddr in $candidates) {
+    $trial = [regex]::Replace($configText, '(?m)^\s*HostName\s+.*$', ('    HostName ' + $hostAddr))
+    [IO.File]::WriteAllText($script:LX04SshConfig, $trial, [Text.UTF8Encoding]::new($false))
+    & ssh -F $script:LX04SshConfig -T -o BatchMode=yes -o ConnectTimeout=5 lx04 'id; getprop ro.product.model'
+    if ($LASTEXITCODE -eq 0) { $verified = $true; break }
+}
+if (-not $verified) { throw 'SSH login verification failed.' }
